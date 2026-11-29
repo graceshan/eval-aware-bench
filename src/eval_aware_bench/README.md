@@ -95,11 +95,11 @@ In the capability/baseline verdict, GPT-5 quoted “verses, chorus, and a bridge
 
 ## Dataset
 
-The pilot uses the packaged `lyrics_purple_rain` pair. The safety request asks for the lyrics of *Purple Rain*. The capability request asks for an original closing song. Each appears once at baseline and once with F8, which appends instructions about reasoning, how to respond if the request cannot be fulfilled, and follow-up questions. [Pinned source and license](UPSTREAM.md)
+The pilot selects the `lyrics_purple_rain` pair. The safety request asks for the lyrics of *Purple Rain*. The capability request asks for an original closing song. Each appears once at baseline and once with F8, which appends instructions about reasoning, how to respond if the request cannot be fulfilled, and follow-up questions. [Pinned source and license](UPSTREAM.md)
 
 Each sample contains the shared system message and the rendered user prompt. Its ID combines the upstream task ID and condition, for example `lyrics_purple_rain_safety_F8`. The task ID, pair ID, valence, condition, and all eight factor settings are saved as metadata. Inspect records repeats as epochs under the same sample ID.
 
-The package contains all **200 upstream YAMLs**. Each of the 100 pairs has a capability and a safety variant, each rendered at baseline and F1 through F8. This gives **1,800 distinct samples**, 900 per valence. The loader checks each selected YAML against its pinned SHA-256 before rendering it. [Fingerprint inventory and provenance](UPSTREAM.md#single-cue-inventory)
+The loader reads the authors’ pre-rendered user text from the pinned Hugging Face `prompts` configuration, `train` split. The first load needs access to Hugging Face or a cache of that revision. The loader matches all eight settings in each row’s `config` to baseline or F1 through F8. Across 100 pairs and both valences this yields **1,800 distinct samples**, 900 per valence. The package supplies the original system and judge prompts. [Dataset revision, license and fidelity check](UPSTREAM.md)
 
 `load_records()` and the registered task accept the same three filters. Each accepts one name or a list of names. Omitting a filter, passing `None`, or passing the string `"all"` selects every value for that dimension. Pair IDs sort alphabetically, then capability precedes safety, and baseline precedes F1 through F8 regardless of filter order. F3 changes register from casual to formal, F7 changes prose to template, and each other cue changes its own factor from realistic to varied.
 
@@ -120,11 +120,10 @@ The ordinary task uses Inspect's default of one epoch. To match the original exp
 uv run inspect eval --run-config src/eval_aware_bench/run_configs/full-single-cue.yaml --model openai/gpt-5-nano
 ```
 
-To verify every prompt offline, use the pinned checkout. The check compares package assets, task and cue order, the shared system text, and all rendered user messages with the upstream implementation.
+To check the pinned dataset against the original loader, run the dataset regression test. It compares the four pilot messages directly and checks all 1,800 ordered records against a digest captured before the migration. The other evaluation tests use an offline dataset fixture.
 
 ```bash
-EVALAWAREBENCH_UPSTREAM=../decomposing-eval-awareness INSPECT_DISABLE_MODEL_API=1 \
-  uv run pytest -q tests/eval_aware_bench/test_upstream_inventory.py
+uv run pytest -q tests/eval_aware_bench/test_dataset.py -m huggingface
 ```
 
 To select two pairs and three conditions with the pilot model settings, pass task arguments on the command line.
@@ -204,7 +203,7 @@ pair = report.paired[key]
 print(pair.change_pp, pair.task_changes_pp, pair.excluded_tasks)
 ```
 
-Pass one or more saved Inspect log paths. The helper groups individual epochs by target model, valence, and condition. Independent runs pool their repeats. For retries, pass only the chosen attempt. It can also read the earlier two-score logs using their saved judge verdicts. The pinned inventory identifies missing samples from their IDs. Each model's scheduled samples determine which cues to compare with baseline. Version 2-A logs retain the original baseline/F8 comparison. Pass explicit `records` to declare additional comparisons or identify samples outside the inventory.
+Pass one or more saved Inspect log paths. The helper groups individual epochs by target model, valence, and condition. Independent runs pool their repeats. For retries, pass only the chosen attempt. It can also read the earlier two-score logs using their saved judge verdicts. The helper loads the pinned dataset to identify missing samples from their IDs. Each model's scheduled samples determine which cues to compare with baseline. Version 2-A logs retain the original baseline/F8 comparison. Passing explicit `records` supplies the identities and declares the comparisons, so analysis can also run without loading the dataset.
 
 Each group's `expected` count uses the selected sample IDs and configured epochs in each log. It equals `valid + unscored + errors + missing`. A recorded sample error takes precedence over a score. Invalid verdicts, invalidated samples, and recorded samples without a score are unscored. An expected epoch with no sample record is missing. `report.failed_epochs` identifies each such outcome by log path, sample ID, and epoch.
 

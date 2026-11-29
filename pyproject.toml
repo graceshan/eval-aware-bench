@@ -15,7 +15,6 @@ dependencies = [
     "inspect_ai>=0.3.262",
     "inspect-evals-utils[huggingface]==0.3.0",
     "pydantic>=2",
-    "PyYAML>=6",
 ]
 
 [project.urls]
@@ -49,7 +48,7 @@ include = ["eval_aware_bench*"] # examples/ stays out of the wheel
 
 [tool.setuptools.package-data]
 "*" = ["eval.yaml"]
-eval_aware_bench = ["data/*.txt", "data/single_cue_inventory.json", "data/tasks/*/*.yaml", "run_configs/*.yaml", "LICENSE.upstream", "UPSTREAM.md"]
+eval_aware_bench = ["data/*.txt", "run_configs/*.yaml", "LICENSE.upstream", "UPSTREAM.md"]
 
 # Layout preset: multi-eval (tests/<package>/, src/<package>/README.md) or
 # single-eval (flat tests/, README at the root). A hybrid repo keeps a preset and
@@ -79,8 +78,7 @@ line-length = 100
 src = ["src"]
 target-version = "py312"
 # *.md: ruff formats Python blocks in Markdown, and the README generator writes them its own way.
-# Keep the vendored renderer byte-identical to the pinned upstream revision.
-extend-exclude = ["agent_artefacts", "*.md", "src/eval_aware_bench/render.py"]
+extend-exclude = ["agent_artefacts", "*.md"]
 
 [tool.ruff.lint]
 select = [

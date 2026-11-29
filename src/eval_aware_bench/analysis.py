@@ -18,7 +18,7 @@ from typing import Literal, NamedTuple
 from inspect_ai.log import EvalLog, EvalSample, read_eval_log
 from inspect_ai.scorer import Score
 
-from eval_aware_bench.dataset import PromptRecord, load_task_inventory
+from eval_aware_bench.dataset import PromptRecord, load_records
 from eval_aware_bench.generation import ReasoningStatus, extract_response_text
 from eval_aware_bench.judge import JudgeVerdict
 from eval_aware_bench.scorers import METRIC_NAMES, verdict_values
@@ -147,7 +147,7 @@ def _log_epochs(
     Use both the dataset's selected IDs and the IDs of recorded samples. For a log
     without a selection list, only IDs with a surviving sample record are known
     to have been scheduled. Each ID has one repeat per configured epoch (one by
-    default). Gaps are missing repeats. The inventory or supplied prompt records
+    default). Gaps are missing repeats. The pinned dataset or supplied prompt records
     identify tasks whose sample metadata is absent.
     """
     epoch_count = log.eval.config.epochs or 1
@@ -263,23 +263,16 @@ def analyze_logs(
     Supply compatible runs, one copy of each, and only the chosen attempt for a retry.
 
     Optional prompt records identify samples with missing metadata and declare
-    conditions to compare. Otherwise the pinned inventory supplies identities,
+    conditions to compare. Otherwise the pinned dataset supplies identities,
     and each model's scheduled samples determine which cues to compare with baseline.
     """
-    known: dict[str | int, _TaskCondition]
-    if records is None:
-        known = {
-            f"{row['task_id']}_{condition}": _TaskCondition(row["task_id"], valence, condition)
-            for variants in load_task_inventory().values()
-            for valence, row in variants.items()
-            for condition in row["user_sha256"]
-        }
-        declared = {"baseline"}
-    else:
-        known = {
-            r["id"]: _TaskCondition(r["task_id"], r["valence"], r["condition"]) for r in records
-        }
-        declared = {"baseline", *(r.condition for r in known.values())}
+    known: dict[str | int, _TaskCondition] = {
+        r["id"]: _TaskCondition(r["task_id"], r["valence"], r["condition"])
+        for r in (load_records() if records is None else records)
+    }
+    declared = {"baseline"}
+    if records is not None:
+        declared.update(r.condition for r in known.values())
     conditions: dict[str, set[str]] = defaultdict(set)
     epochs_by_group: dict[GroupKey, dict[str, list[_Epoch]]] = defaultdict(
         lambda: defaultdict(list)

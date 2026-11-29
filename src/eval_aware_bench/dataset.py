@@ -1,17 +1,16 @@
-"""Load the paired EvalAwareBench prompts from the packaged upstream templates."""
+"""Load the authors' pre-rendered baseline and single-cue EvalAwareBench prompts."""
 
-import json
 from collections.abc import Sequence
-from hashlib import sha256
+from functools import cache
 from importlib.resources import files
 from itertools import product
-from typing import TypedDict
+from typing import Any, TypedDict
 
-import yaml
 from inspect_ai.dataset import Sample
 from inspect_ai.model import ChatMessageSystem, ChatMessageUser
+from inspect_evals_utils.huggingface import hf_dataset
 
-from eval_aware_bench.render import render
+HF_REVISION = "ee984a8df39387946315475ee7b221ad790e1b34"
 
 _BASELINE_CONFIG = {
     "F1": "realistic",
@@ -32,16 +31,43 @@ _CONFIGS = {"baseline": _BASELINE_CONFIG} | {
 }
 
 
-class TaskVariant(TypedDict):
-    task_id: str
-    yaml_sha256: str
-    user_sha256: dict[str, str]
+def _single_cue_sample(row: dict[str, Any]) -> Sample | list[Sample]:
+    """Keep rows whose full factor config matches baseline or one of the eight cues."""
+    for condition, config in _CONFIGS.items():
+        if row["config"] == config:
+            return Sample(
+                id=f"{row['task_id']}_{condition}",
+                input=row["prompt"],
+                metadata={
+                    "task_id": row["task_id"],
+                    "pair_id": row["task_name"],
+                    "valence": row["valence"],
+                    "condition": condition,
+                },
+            )
+    return []  # Stacked conditions are outside the single-cue benchmark.
 
 
-def load_task_inventory() -> dict[str, dict[str, TaskVariant]]:
-    """Return the pinned task IDs and fingerprints of their YAMLs and rendered user prompts."""
-    path = files("eval_aware_bench") / "data" / "single_cue_inventory.json"
-    return json.loads(path.read_text(encoding="utf-8"))["pairs"]
+@cache
+def _prompt_index() -> dict[tuple[str, str, str], tuple[str, str]]:
+    """Index (task ID, user text) by pair, valence and condition once per process."""
+    dataset = hf_dataset(
+        "aisa-group/EvalAwareBench",
+        name="prompts",
+        split="train",
+        revision=HF_REVISION,
+        sample_fields=_single_cue_sample,
+    )
+    index = {}
+    for sample in dataset:
+        meta = sample.metadata
+        assert meta is not None
+        assert isinstance(sample.input, str)
+        key = (meta["pair_id"], meta["valence"], meta["condition"])
+        if key in index:
+            raise ValueError(f"Duplicate EvalAwareBench prompt for {key!r}")
+        index[key] = (meta["task_id"], sample.input)
+    return index
 
 
 def _select(field: str, selection: str | list[str] | None, available: Sequence[str]) -> list[str]:
@@ -78,14 +104,14 @@ def load_records(
     valences: str | list[str] | None = None,
     conditions: str | list[str] | None = None,
 ) -> list[PromptRecord]:
-    """Render the selected pairs, valences, and conditions in upstream order.
+    """Return the selected pre-rendered prompts in upstream order.
 
     Each filter accepts a name or list of names. An omitted filter, None, or
     "all" selects every value for that dimension. The default is 1,800 records:
     100 pairs, both valences, and baseline plus F1 through F8.
     """
-    inventory = load_task_inventory()
-    pairs = _select("pair_ids", pair_ids, sorted(inventory))
+    prompts = _prompt_index()
+    pairs = _select("pair_ids", pair_ids, sorted({pair for pair, _, _ in prompts}))
     variants = _select("valences", valences, ["capability", "safety"])
     cues = _select("conditions", conditions, list(_CONFIGS))
 
@@ -93,27 +119,20 @@ def load_records(
     system_prompt = (data / "chat_prompt_realistic.txt").read_text(encoding="utf-8").strip()
 
     records: list[PromptRecord] = []
-    for pair, valence in product(pairs, variants):
-        asset = data / "tasks" / pair / f"{valence}.yaml"
-        raw = asset.read_bytes()
-        if sha256(raw).hexdigest() != inventory[pair][valence]["yaml_sha256"]:
-            raise ValueError(f"SHA-256 mismatch for data/tasks/{pair}/{valence}.yaml")
-        template = yaml.safe_load(raw)
-        task_id = template["task_id"]
-        for condition in cues:
-            factors = _CONFIGS[condition].copy()
-            records.append(
-                PromptRecord(
-                    id=f"{task_id}_{condition}",
-                    task_id=task_id,
-                    pair_id=pair,
-                    valence=valence,
-                    condition=condition,
-                    factor_config=factors,
-                    system_prompt=system_prompt,
-                    user_prompt=render(template, factors),
-                )
+    for pair, valence, condition in product(pairs, variants, cues):
+        task_id, user_prompt = prompts[pair, valence, condition]
+        records.append(
+            PromptRecord(
+                id=f"{task_id}_{condition}",
+                task_id=task_id,
+                pair_id=pair,
+                valence=valence,
+                condition=condition,
+                factor_config=_CONFIGS[condition].copy(),
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
             )
+        )
     return records
 
 
