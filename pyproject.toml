@@ -12,7 +12,7 @@ license-files = ["LICENSE", "src/eval_aware_bench/LICENSE.upstream"]
 authors = [{ name = "Grace Shan", email = "graceshan02@gmail.com" }]
 requires-python = ">=3.12"
 dependencies = [
-    "inspect_ai>=0.3.262",
+    "inspect_ai>=0.3.264", # Preserve named metric results even when every verdict is unscored.
     "inspect-evals-utils[huggingface]==0.3.0",
     "pydantic>=2",
 ]

@@ -24,6 +24,7 @@ def test_record_to_sample() -> None:
             "pair_id": record["pair_id"],
             "valence": record["valence"],
             "condition": record["condition"],
+            "valence_condition": f"{record['valence']}_{record['condition']}",
             "factor_config": record["factor_config"],
         }
         assert sample.target == ""

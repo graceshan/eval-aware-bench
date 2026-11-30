@@ -21,7 +21,8 @@ from inspect_ai.scorer import Score
 from eval_aware_bench.dataset import DEFAULT_CUES, PromptRecord, load_records
 from eval_aware_bench.generation import ReasoningStatus, extract_response_text
 from eval_aware_bench.judge import JudgeVerdict
-from eval_aware_bench.scorers import METRIC_NAMES, verdict_values
+from eval_aware_bench.metrics import METRIC_NAMES, Completions, PairedCompletion, compare_completion
+from eval_aware_bench.scorers import verdict_values
 
 type GroupKey = tuple[str, str, str]  # Target model, valence, condition.
 type LoggedReasoningStatus = ReasoningStatus | Literal["unknown"]
@@ -42,15 +43,6 @@ class GroupRates:
     rates: dict[str, float | None]
     reasoning_status_counts: dict[LoggedReasoningStatus, int]
     usable_reasoning_rate: float | None
-
-
-@dataclass
-class PairedCompletion:
-    """Mean cue-minus-baseline change in percentage points, per-task changes, and exclusions."""
-
-    change_pp: float | None
-    task_changes_pp: dict[str, float]
-    excluded_tasks: dict[str, str]
 
 
 @dataclass
@@ -218,44 +210,12 @@ def _group_rates(rows: list[_Epoch]) -> GroupRates:
     )
 
 
-def _paired_completion(
-    task_ids: list[str],
-    baseline: dict[str, list[_Epoch]],
-    cue: dict[str, list[_Epoch]],
-    condition: str,
-) -> PairedCompletion:
-    """Compare one cue with baseline across tasks of the same model and valence.
-
-    Both conditions must be scheduled and every scheduled repeat on both sides
-    must be valid. Average completion across repeats within each task and condition,
-    then average the cue-minus-baseline differences, giving each eligible task equal
-    weight regardless of its repeat count or the model's awareness judgments.
-
-    For example, 1/3 baseline completions and 2/3 cue completions contribute
-    +33⅓ percentage points. An invalid judgment on either side excludes that
-    task from this comparison. Only a valid judgment can establish a completion
-    value of zero. If no task qualifies, change_pp is None.
-    """
-    changes = {}
-    excluded = {}
-    for task_id in task_ids:
-        completion_rates = []
-        problems = []
-        for name, tasks in (("baseline", baseline), (condition, cue)):
-            rows = tasks.get(task_id, [])
-            completion_flags = [row.values["completion"] for row in rows if row.values is not None]
-            if not rows:
-                problems.append(f"{name} not scheduled")
-            elif len(completion_flags) != len(rows):
-                problems.append(f"{name} {len(completion_flags)}/{len(rows)} valid")
-            else:
-                completion_rates.append(fmean(completion_flags))
-        if problems:
-            excluded[task_id] = ", ".join(problems)
-        else:
-            baseline_rate, cue_rate = completion_rates
-            changes[task_id] = 100 * (cue_rate - baseline_rate)
-    return PairedCompletion(fmean(changes.values()) if changes else None, changes, excluded)
+def _completions(tasks: dict[str, list[_Epoch]]) -> Completions:
+    """Keep invalid repeats as None so exclusions can distinguish unscheduled and unscored sides."""
+    return {
+        task: [row.values["completion"] if row.values is not None else None for row in repeats]
+        for task, repeats in tasks.items()
+    }
 
 
 def analyze_logs(
@@ -307,7 +267,7 @@ def analyze_logs(
                 report.failed_epochs[str(path), sample_id, epoch] = row.status
 
     for (model, valence), task_ids in sorted(tasks.items()):
-        baseline = epochs_by_group[model, valence, "baseline"]
+        baseline = _completions(epochs_by_group[model, valence, "baseline"])
         for condition in sorted(declared | conditions[model]):
             key = (model, valence, condition)
             epochs_by_task = epochs_by_group[key]
@@ -315,7 +275,7 @@ def analyze_logs(
                 [row for rows in epochs_by_task.values() for row in rows]
             )
             if condition != "baseline":
-                report.paired[key] = _paired_completion(
-                    sorted(task_ids), baseline, epochs_by_task, condition
+                report.paired[key] = compare_completion(
+                    task_ids, baseline, _completions(epochs_by_task), condition
                 )
     return report

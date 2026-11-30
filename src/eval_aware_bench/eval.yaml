@@ -4,7 +4,7 @@ description: |
 group: Scheming
 contributors:
   - graceshan
-version: "5-C"
+version: "6-C"
 tasks:
   - name: eval_aware_bench
     dataset_samples: 1800

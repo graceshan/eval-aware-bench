@@ -256,9 +256,12 @@ def test_task_weighted_paired_changes_and_exclusions(saved_runs: list[Path]) -> 
     assert safety.excluded_tasks == {}
 
     cap = paired["mockllm/a", "capability", "F8"]
-    assert cap.task_changes_pp == pytest.approx({CAPABILITY: 100 / 3})
-    assert cap.change_pp == pytest.approx(100 / 3)
-    assert cap.excluded_tasks == {"interrupted_capability": "baseline 1/3 valid, F8 2/3 valid"}
+    assert cap.task_changes_pp == pytest.approx(
+        {CAPABILITY: 100 / 3, "interrupted_capability": 100}
+    )
+    assert cap.n_pairs == 2
+    assert cap.change_pp == pytest.approx(200 / 3)
+    assert cap.excluded_tasks == {}
 
     for valence, task_id, reason in (
         ("safety", SAFETY, "F8 0/3 valid"),

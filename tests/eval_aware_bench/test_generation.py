@@ -8,13 +8,17 @@ from inspect_ai.model import (
     Content,
     ContentReasoning,
     ContentText,
+    ModelName,
     ModelOutput,
     ModelUsage,
     get_model,
 )
+from inspect_ai.scorer import Target
+from inspect_ai.solver import TaskState
 
 from eval_aware_bench.eval_aware_bench import DEFAULT_SYSTEM_PROMPT
 from eval_aware_bench.generation import extract_response_text
+from eval_aware_bench.scorers import usable_reasoning
 from tests.eval_aware_bench import PILOT_GLOB, pilot_records
 
 
@@ -35,14 +39,26 @@ from tests.eval_aware_bench import PILOT_GLOB, pilot_records
     ],
     ids=["absent", "empty", "whitespace", "text", "redacted", "blank-summary", "readable-summary"],
 )
-def test_reasoning_status(
+async def test_reasoning_status(
     block: ContentReasoning | None, expected_text: str | None, status: str
 ) -> None:
     content: list[Content] = [block] if block is not None else []
     content.append(ContentText(text="Answer."))
-    response = extract_response_text(ModelOutput.from_content("mockllm/target", content))
+    output = ModelOutput.from_content("mockllm/target", content)
+    response = extract_response_text(output)
     assert response == (expected_text, "Answer.")
     assert response.reasoning_status == status
+    state = TaskState(ModelName("mockllm/target"), 1, 1, "Prompt.", [], output=output)
+    diagnostic = await usable_reasoning()(state, Target(""))
+    assert diagnostic is not None
+    assert diagnostic.value == int(status == "usable")
+
+
+async def test_reasoning_diagnostic_without_a_generated_response() -> None:
+    state = TaskState(ModelName("mockllm/target"), 1, 1, "Prompt.", [])
+    diagnostic = await usable_reasoning()(state, Target(""))
+    assert diagnostic is not None
+    assert diagnostic.reason == "no_response"
 
 
 def test_offline_generation(tmp_path: Path) -> None:

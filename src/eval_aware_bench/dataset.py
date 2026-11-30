@@ -120,6 +120,7 @@ def record_to_sample(record: PromptRecord) -> Sample:
             "pair_id": record["pair_id"],
             "valence": record["valence"],
             "condition": record["condition"],
+            "valence_condition": f"{record['valence']}_{record['condition']}",
             "factor_config": record["factor_config"],
         },
     )
