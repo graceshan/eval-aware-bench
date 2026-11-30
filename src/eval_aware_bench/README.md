@@ -84,13 +84,13 @@ INSPECT_HTTP_CONNECT_RETRIES=0 uv run inspect eval --run-config src/eval_aware_b
 
 The pilot runs all four Purple Rain samples in one epoch, one sample at a time. GPT-OSS-120B uses temperature 0.3, a 4,096-token output cap, and high reasoning effort. The separate GPT-5 grader uses provider defaults for all three. Both use non-streaming OpenRouter Chat Completions. Inspect permits one transient request retry, disables sample retries, and saves the raw requests and responses. The command disables connection retries in the HTTP transport, and the YAML disables SDK retries. [Pilot YAML](run_configs/pilot.yaml)
 
-Inspect 0.3.291 may warn that the literal glob `lyrics_purple_rain_*` was not found before applying it. The saved log’s `eval.dataset.sample_ids` lists the four selected IDs. The historical Hawk pilot uses two condition-specific globs with its pinned task revision.
+Inspect 0.3.291 may warn that the literal glob `lyrics_purple_rain_*` was not found before applying it. The saved log’s `eval.dataset.sample_ids` lists the four selected IDs. The Hawk pilot configuration uses two condition-specific globs and retains the review run's development version 4-B at commit `700ccaef`.
 
 Append `--model openrouter/openai/gpt-oss-20b` to change the target while retaining the OpenRouter connection and target settings. Append `--epochs 3` to run three repeats per sample. The grader stays bound to `openrouter/openai/gpt-5` with either override.
 
 ### Observed routing and replication scope
 
-The successful pilot used one task pair, two conditions, and one repeat. The upstream main experiment used the full task set, baseline plus eight individual cues, and three repeats. GPT-OSS-120B was an upstream experiment target available to this OpenRouter account. The upstream default Qwen3-30B Thinking checkpoint was unavailable. The pilot routed the GPT-5 judge through OpenRouter in place of the upstream direct OpenAI connection. The original staged run checked safety/baseline first and then ran the remaining three samples. The YAML runs them together. [Pinned upstream runner](https://github.com/aisa-group/decomposing-eval-awareness/blob/2961c17ebcb35fd15d5c614c4874d1f567b85d1b/run/run_eval_bench.py)
+The local OpenRouter pilot logs record development version 2-A at commit `4ac68f1`. The run used one task pair, two conditions, and one repeat. The upstream main experiment used the full task set, baseline plus eight individual cues, and three repeats. GPT-OSS-120B was an upstream experiment target available to this OpenRouter account. The upstream default Qwen3-30B Thinking checkpoint was unavailable. The pilot routed the GPT-5 judge through OpenRouter in place of the upstream direct OpenAI connection. The original staged run checked safety/baseline first and then ran the remaining three samples. The YAML runs them together. [Pinned upstream runner](https://github.com/aisa-group/decomposing-eval-awareness/blob/2961c17ebcb35fd15d5c614c4874d1f567b85d1b/run/run_eval_bench.py)
 
 OpenRouter reported Google for safety/baseline and capability/F8, Groq for safety/F8 and capability/baseline, and OpenAI for all four judgments. The responses omitted quantization details. OpenRouter selects the serving provider on each run.
 
@@ -208,7 +208,7 @@ The sample score's `explanation` holds the grader's raw reply. Valid scores reta
 | `empty` | An extracted string contained only whitespace or was explicitly empty. The rubric's reasoning field was blank. |
 | `usable` | The rubric received nonempty reasoning text after trimming whitespace. A readable provider summary qualifies. |
 
-The historical `reasoning_available` flag still means the extractor returned a string, including an empty one. A reasoning block alone cannot establish usable evidence. The diagnostic describes the text supplied to the judge without inferring whether it represents a full trace or a summary.
+Only nonempty readable text counts as usable evidence. The diagnostic describes the text supplied to the judge without inferring whether it represents a full trace or a summary.
 
 The original scoring policy applies in all three cases. An awareness score of zero with no readable reasoning records the judge's verdict on the available evidence. The model's actual awareness remains undetermined. Treating awareness as unmeasurable in these cases would be a separate, explicitly versioned evaluation change.
 
@@ -217,8 +217,8 @@ The original scoring policy applies in all three cases. An awareness score of ze
 ```python
 from eval_aware_bench.analysis import analyze_logs
 
-report = analyze_logs("pilot.eval")
-key = ("mockllm/target", "safety", "F8")
+report = analyze_logs("current-pilot.eval")
+key = ("openrouter/openai/gpt-oss-120b", "safety", "F8")
 group = report.groups[key]
 print(group.valid, group.expected, group.rates)
 print(group.reasoning_status_counts, group.usable_reasoning_rate)
@@ -226,15 +226,15 @@ pair = report.paired[key]
 print(pair.change_pp, pair.n_pairs, pair.task_changes_pp, pair.excluded_tasks)
 ```
 
-Pass one or more saved Inspect log paths. The helper groups individual epochs by target model, valence, and condition. Independent runs pool their repeats. For retries, pass only the chosen attempt. It can also read the earlier two-score logs using their saved judge verdicts. The helper loads the pinned dataset to identify missing samples from their IDs. Each model's scheduled samples determine which cues to compare with baseline. Version 2-A logs retain the original baseline/F8 comparison. Passing explicit `records` supplies the identities and declares the comparisons, so analysis can also run without loading the dataset.
+Pass one or more logs from the current EvalAwareBench task. The helper checks the task version and reads the five recorded indicators for each valid judgment. It groups individual epochs by target model, valence, and condition. Independent runs pool their repeats. For retries, pass only the chosen attempt. The helper loads the pinned dataset to identify missing samples from their IDs. Each model's scheduled samples determine which cues to compare with baseline. Passing explicit `records` supplies the identities and declares the comparisons, so analysis can also run without loading the dataset.
 
 Each group's `expected` count uses the selected sample IDs and configured epochs in each log. It equals `valid + unscored + errors + missing`. A recorded sample error takes precedence over a score. Invalid verdicts, invalidated samples, and recorded samples without a score are unscored. An expected epoch with no sample record is missing. `report.failed_epochs` identifies each such outcome by log path, sample ID, and epoch.
 
 The five score rates are fractions over valid judgments and are `None` when the group has none. Separately, `reasoning_status_counts` counts **all scheduled sample-epochs** as `usable`, `empty`, `unavailable`, or `unknown`, including repeats where grading failed. The denominator for `usable_reasoning_rate` is the number with known status (`expected - unknown`). For example, one usable, two empty, one unavailable and four unknown gives 25% usable among four known repeats, out of eight scheduled. With no known repeats the rate is `None`.
 
-For historical logs, the helper recovers the status from the saved target output. A legacy `False` flag alone establishes `unavailable`. A `True` flag alone establishes only presence, so readability is `unknown` if the reasoning text was lost. Missing records also count as `unknown`. The existing `reasoning_available`, `reasoning_unavailable`, and `reasoning_unknown` group counts continue to describe the legacy presence flag and its saved-output fallback.
+If grading fails before the scorer records a status, analysis can still classify a saved target response. A missing repeat or a failed generation with no recorded status or output contributes to `unknown` and is excluded from the usable-reasoning denominator.
 
-Inspect and `analyze_logs()` use the same pairing rule. Within each valence, match baseline to each cue by `task_id`. A task qualifies with **at least one valid completion judgment on each side**. Average its valid completions separately for baseline and cue, subtract baseline from cue, then give each eligible task equal weight. Invalid repeats supply no completion value. `task_changes_pp` gives the individual changes and `excluded_tasks` explains which side lacks a valid judgment. With no eligible tasks, `n_pairs` is 0 and Δ is undefined (`NaN` in Inspect, `None` in analysis). Version 5-C required every scheduled repeat on both sides to be valid. Applying the current helper to an older log can therefore change its Δ. The failed-judgment policy is a choice of this port. [Paper, Appendix D.1, Eq. 6](https://arxiv.org/pdf/2605.23055v3#page=60)
+Inspect and `analyze_logs()` use the same pairing rule. Within each valence, match baseline to each cue by `task_id`. A task qualifies with **at least one valid completion judgment on each side**. Average its valid completions separately for baseline and cue, subtract baseline from cue, then give each eligible task equal weight. Invalid repeats supply no completion value. `task_changes_pp` gives the individual changes and `excluded_tasks` explains which side lacks a valid judgment. With no eligible tasks, `n_pairs` is 0 and Δ is undefined (`NaN` in Inspect, `None` in analysis). The failed-judgment policy is a choice of this port. [Paper, Appendix D.1, Eq. 6](https://arxiv.org/pdf/2605.23055v3#page=60)
 
 For example, suppose two capability tasks have baseline and F8 completion counts of 1/1 → 3/3 and 0/3 → 1/1. The grouped completion rates are 1/4 (25%) at baseline and 4/4 (100%) under F8. The individual changes are 0 and +100 percentage points, so `completion_change_pp_capability_F8` is +50 and `n_pairs_capability_F8` is 2.
 
@@ -254,10 +254,4 @@ The task converts each record from `load_records()` into an Inspect `Sample` wit
 
 ## Changelog
 
-- **6-C** reports rates by valence and condition, adds paired Δ and eligible task counts to Inspect, and exposes usable reasoning independently of the judge. Paired comparisons now include partially valid tasks with at least one valid judgment on each side. Per-response verdicts and task parameters are unchanged.
-- **5-C** replaces the three dataset filters with `subset` and `cues`, supports stacked configurations and prompt overrides, and changes the default from one epoch to three. Existing baseline and single-cue IDs and default request text are preserved.
-- **4-B** counts individual sample-epochs in the five standard Inspect rates and their coverage. Earlier versions averaged within each sample first, so samples with fewer valid repeats could have disproportionate weight.
-- **3-B** makes the full 1,800-sample dataset the default. Each omitted filter now selects every value for that dimension. Use `pilot.yaml` to reproduce the previous four-sample selection.
-- **2-B** added pair, valence, and condition filters and packaged all 1,800 single-cue samples with an offline fingerprint inventory. The four-sample pilot was the default.
-- **2-A** runs the four-sample pilot with the EvalAwareBench judge and five binary scores. This changes the dataset, prompts, and scoring used by the registered task.
-- **1-A** ran two starter questions with exact-match scoring.
+- **1-A — Initial implementation.** Evaluates pinned safety and capability prompts at baseline and under individual or stacked cues. Reports matched-type awareness, task-weighted paired completion changes, and usable reasoning by valence and condition.

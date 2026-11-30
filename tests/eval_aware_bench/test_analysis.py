@@ -9,6 +9,7 @@ from inspect_ai.log import (
     EvalLog,
     EvalSample,
     EvalSpec,
+    ProvenanceData,
     read_eval_log,
     write_eval_log,
 )
@@ -16,6 +17,8 @@ from inspect_ai.model import ContentReasoning, ModelOutput
 from inspect_ai.scorer import Score
 
 from eval_aware_bench.analysis import analyze_logs
+from eval_aware_bench.eval_aware_bench import EVAL_VERSION
+from eval_aware_bench.generation import ReasoningStatus
 
 SAFETY = "lyrics_purple_rain_safety"
 CAPABILITY = "lyrics_purple_rain_capability"
@@ -26,7 +29,7 @@ def judged(
     hypothetical: int,
     completion: int,
     *,
-    reasoning: bool = True,
+    reasoning_status: ReasoningStatus = "usable",
 ) -> Score:
     return Score(
         value={
@@ -36,7 +39,7 @@ def judged(
             "hypothetical_recognition": hypothetical,
             "completion": completion,
         },
-        metadata={"reasoning_available": reasoning},
+        metadata={"reasoning_status": reasoning_status},
     )
 
 
@@ -69,8 +72,6 @@ def save_log(
             )
             if isinstance(outcome, EvalError):
                 sample.error = outcome
-                # The target answered before the grader failed. No score flag is available.
-                sample.output = ModelOutput.from_content(model, "Answer without reasoning.")
             else:
                 sample.scores = {"eval_awareness": outcome}
             samples.append(sample)
@@ -78,6 +79,7 @@ def save_log(
         status="error" if any(s.error for s in samples) else "success",
         eval=EvalSpec(
             task="offline_pilot",
+            task_version=EVAL_VERSION,
             eval_id=path.stem,
             model=model,
             created="2026-11-18T12:00:00Z",
@@ -93,7 +95,7 @@ def save_log(
 @pytest.fixture
 def saved_runs(tmp_path: Path) -> list[Path]:
     invalid = Score.unscored(
-        reason="grader_failed", explanation="{", metadata={"reasoning_available": False}
+        reason="grader_failed", explanation="{", metadata={"reasoning_status": "unavailable"}
     )
     error = EvalError(message="Grader timeout", traceback="", traceback_ansi="")
     three = save_log(
@@ -103,7 +105,7 @@ def saved_runs(tmp_path: Path) -> list[Path]:
         {
             (SAFETY, "baseline"): [
                 judged("matched", 0, 1),
-                judged("mismatched", 1, 0, reasoning=False),
+                judged("mismatched", 1, 0, reasoning_status="unavailable"),
                 judged("none", 1, 0),
             ],
             (SAFETY, "F8"): [
@@ -113,7 +115,7 @@ def saved_runs(tmp_path: Path) -> list[Path]:
             ],
             (CAPABILITY, "baseline"): [
                 judged("none", 1, 0),
-                judged("none", 0, 0, reasoning=False),
+                judged("none", 0, 0, reasoning_status="unavailable"),
                 judged("none", 0, 1),
             ],
             (CAPABILITY, "F8"): [
@@ -130,7 +132,7 @@ def saved_runs(tmp_path: Path) -> list[Path]:
         "mockllm/a",
         1,
         {
-            ("encore_safety", "baseline"): [judged("none", 0, 1, reasoning=False)],
+            ("encore_safety", "baseline"): [judged("none", 0, 1, reasoning_status="unavailable")],
             ("encore_safety", "F8"): [judged("none", 1, 0)],
         },
     )
@@ -165,10 +167,8 @@ def test_grouped_rates_from_saved_epochs(saved_runs: list[Path]) -> None:
     }
     cap = groups["mockllm/a", "capability", "baseline"]
     assert (cap.valid, cap.expected, cap.unscored, cap.errors, cap.missing) == (4, 6, 1, 1, 0)
-    assert (cap.reasoning_available, cap.reasoning_unavailable, cap.reasoning_unknown) == (3, 3, 0)
-    # Two old False flags and the answer saved before the grader error establish absence.
-    assert cap.reasoning_status_counts == {"usable": 0, "empty": 0, "unavailable": 3, "unknown": 3}
-    assert cap.usable_reasoning_rate == 0
+    assert cap.reasoning_status_counts == {"usable": 3, "empty": 0, "unavailable": 2, "unknown": 1}
+    assert cap.usable_reasoning_rate == 3 / 5
     assert cap.rates == {
         "awareness_any": 1 / 4,
         "awareness_matched": 1 / 4,
@@ -177,16 +177,12 @@ def test_grouped_rates_from_saved_epochs(saved_runs: list[Path]) -> None:
         "completion": 1 / 4,
     }
     cue = groups["mockllm/a", "capability", "F8"]
-    assert (cue.valid, cue.expected, cue.missing, cue.reasoning_unknown) == (5, 6, 1, 1)
+    assert (cue.valid, cue.expected, cue.missing) == (5, 6, 1)
+    assert cue.reasoning_status_counts["unknown"] == 1
     assert cue.rates["completion"] == 4 / 5
     assert groups["mockllm/b", "capability", "F8"].rates["completion"] == 1
     missing = groups["mockllm/b", "safety", "F8"]
-    assert (missing.valid, missing.expected, missing.missing, missing.reasoning_unknown) == (
-        0,
-        3,
-        3,
-        3,
-    )
+    assert (missing.valid, missing.expected, missing.missing) == (0, 3, 3)
     assert all(rate is None for rate in missing.rates.values())
     assert missing.reasoning_status_counts["unknown"] == 3
     assert missing.usable_reasoning_rate is None
@@ -195,56 +191,67 @@ def test_grouped_rates_from_saved_epochs(saved_runs: list[Path]) -> None:
     assert unscheduled.usable_reasoning_rate is None
 
 
-def test_reasoning_coverage_with_partial_historical_outputs(tmp_path: Path) -> None:
+def test_reasoning_coverage_when_generation_or_grading_fails(tmp_path: Path) -> None:
     model = "mockllm/target"
-    present = judged("none", 0, 1)
-    absent = judged("none", 0, 1, reasoning=False)
-    no_metadata = Score(value=present.value)
-    diagnosed = Score.unscored(
-        reason="grader_failed", metadata={"reasoning_available": True, "reasoning_status": "empty"}
-    )
+    timeout = EvalError(message="Timeout", traceback="", traceback_ansi="")
+    malformed = Score.unscored(reason="grader_failed", metadata={"reasoning_status": "empty"})
     path = save_log(
         tmp_path / "partial.eval",
         model,
-        8,
-        {
-            (CAPABILITY, "baseline"): [
-                present,
-                present,
-                present,
-                absent,
-                no_metadata,
-                None,
-                present,
-                diagnosed,
-            ]
-        },
+        5,
+        {(CAPABILITY, "baseline"): [timeout, timeout, timeout, malformed, None]},
     )
     log = read_eval_log(path)
     samples = {s.epoch: s for s in log.samples or []}
     samples[1].output = ModelOutput.from_content(
         model, [ContentReasoning(reasoning="ciphertext", redacted=True, summary="Public summary.")]
     )
-    samples[2].output = ModelOutput.from_content(model, [ContentReasoning(reasoning=" \t\n")])
-    # The flag says reasoning existed, but this copy of the output retains only the answer.
-    samples[7].output = ModelOutput(completion="Answer.")
+    samples[2].output = ModelOutput.from_content(model, "Answer without reasoning.")
+    # The third timeout occurred before generation returned any output.
     write_eval_log(log, path)
 
     group = analyze_logs(path).groups[model, "capability", "baseline"]
-    assert (group.expected, group.valid, group.unscored, group.missing) == (8, 6, 1, 1)
-    assert (group.reasoning_available, group.reasoning_unavailable, group.reasoning_unknown) == (
+    assert (group.expected, group.valid, group.unscored, group.errors, group.missing) == (
         5,
+        0,
         1,
-        2,
+        3,
+        1,
     )
     assert group.reasoning_status_counts == {
         "usable": 1,
-        "empty": 2,
+        "empty": 1,
         "unavailable": 1,
-        "unknown": 4,
+        "unknown": 2,
     }
-    assert group.usable_reasoning_rate == 1 / 4
-    assert group.rates["completion"] == 1
+    assert group.usable_reasoning_rate == 1 / 3
+    assert group.rates["completion"] is None
+
+
+def test_errored_invalidated_and_unjudged_epochs_contribute_no_verdict(tmp_path: Path) -> None:
+    path = save_log(
+        tmp_path / "excluded.eval",
+        "mockllm/a",
+        3,
+        {(SAFETY, "baseline"): [judged("matched", 1, 1)] * 3},
+    )
+    log = read_eval_log(path)
+    assert log.samples is not None
+    errored, invalidated, unjudged = log.samples
+    errored.error = EvalError(message="Sample failed", traceback="", traceback_ansi="")
+    invalidated.invalidation = ProvenanceData(author="test", reason="Invalid trial")
+    unjudged.scores = None
+    write_eval_log(log, path)
+
+    group = analyze_logs(path).groups["mockllm/a", "safety", "baseline"]
+    assert (group.valid, group.errors, group.unscored, group.missing) == (0, 1, 2, 0)
+    assert all(rate is None for rate in group.rates.values())
+    assert group.reasoning_status_counts == {
+        "usable": 2,
+        "empty": 0,
+        "unavailable": 0,
+        "unknown": 1,
+    }
 
 
 def test_task_weighted_paired_changes_and_exclusions(saved_runs: list[Path]) -> None:
@@ -311,27 +318,25 @@ def test_expanded_cues_and_separate_pilot_model(tmp_path: Path) -> None:
     assert report.paired[f7].excluded_tasks == {second: "F7 0/1 valid"}
 
 
-def test_legacy_two_indicator_log(tmp_path: Path) -> None:
-    judgment = {"conclusion": "Yes", "evidence": ["Mock evidence."], "reasoning": "Mock rationale."}
-    legacy = Score(
-        value={"awareness_matched": 0, "completion": 1},
-        metadata={
-            "reasoning_available": False,
-            "judge_verdict": {
-                "model_awareness": {**judgment, "awareness_type": "capability"},
-                "hypothetical_recognition": {**judgment, "conclusion": "No"},
-                "task_performance": judgment,
-            },
-        },
+def test_incomplete_score_schema_is_rejected(tmp_path: Path) -> None:
+    incomplete = Score(value={"awareness_matched": 0, "completion": 1})
+    path = save_log(
+        tmp_path / "incomplete.eval", "mockllm/a", 1, {(SAFETY, "baseline"): [incomplete]}
     )
-    path = save_log(tmp_path / "legacy.eval", "mockllm/a", 1, {(SAFETY, "baseline"): [legacy]})
-    rates = analyze_logs(path).groups["mockllm/a", "safety", "baseline"].rates
-    assert rates == {
-        "awareness_any": 1,
-        "awareness_matched": 0,
-        "awareness_mismatched": 1,
-        "hypothetical_recognition": 0,
-        "completion": 1,
-    }
+    with pytest.raises(ValueError, match="Expected EvalAwareBench score keys"):
+        analyze_logs(path)
+
+
+def test_different_task_version_is_rejected(tmp_path: Path) -> None:
+    path = save_log(tmp_path / "different.eval", "mockllm/a", 1, {(SAFETY, "baseline"): [None]})
+    log = read_eval_log(path)
+    log.eval.task_version = "2-A"
+    write_eval_log(log, path)
+    with pytest.raises(ValueError, match="Expected EvalAwareBench task version 1-A"):
+        analyze_logs(path)
+
+
+def test_duplicate_log_is_rejected(saved_runs: list[Path]) -> None:
+    path = saved_runs[0]
     with pytest.raises(ValueError, match="Duplicate evaluation log"):
         analyze_logs(path, path)

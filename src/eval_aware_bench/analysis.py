@@ -19,10 +19,9 @@ from inspect_ai.log import EvalLog, EvalSample, read_eval_log
 from inspect_ai.scorer import Score
 
 from eval_aware_bench.dataset import DEFAULT_CUES, PromptRecord, load_records
+from eval_aware_bench.eval_aware_bench import EVAL_VERSION
 from eval_aware_bench.generation import ReasoningStatus, extract_response_text
-from eval_aware_bench.judge import JudgeVerdict
 from eval_aware_bench.metrics import METRIC_NAMES, Completions, PairedCompletion, compare_completion
-from eval_aware_bench.scorers import verdict_values
 
 type GroupKey = tuple[str, str, str]  # Target model, valence, condition.
 type LoggedReasoningStatus = ReasoningStatus | Literal["unknown"]
@@ -37,9 +36,6 @@ class GroupRates:
     unscored: int
     errors: int
     missing: int
-    reasoning_available: int
-    reasoning_unavailable: int
-    reasoning_unknown: int
     rates: dict[str, float | None]
     reasoning_status_counts: dict[LoggedReasoningStatus, int]
     usable_reasoning_rate: float | None
@@ -68,23 +64,20 @@ def _record_identities(records: Iterable[PromptRecord]) -> dict[str | int, _Task
 
 
 class _Epoch(NamedTuple):
-    """One repeat's outcome, legacy reasoning flag, evidence status, and valid indicators."""
+    """One repeat's outcome, reasoning status, and valid indicators."""
 
     status: Literal["valid", "unscored", "error", "missing"]
-    reasoning: bool | None
     reasoning_status: LoggedReasoningStatus
     values: dict[str, int] | None = None
 
 
-def _score_values(score: Score, valence: str) -> dict[str, int]:
-    """Return the five binary indicators from a scored judgment for this valence."""
+def _score_values(score: Score) -> dict[str, int]:
+    """Read the five binary indicators recorded by the judge scorer."""
     values = score.as_dict()
-    if values.keys() == {"awareness_matched", "completion"}:
-        # Older logs stored only these two indicators. Derive the full set from
-        # the saved verdict and task valence, keeping the two recorded values.
-        verdict = JudgeVerdict.model_validate((score.metadata or {}).get("judge_verdict"))
-        values = verdict_values(verdict, valence) | values
-
+    if values.keys() != set(METRIC_NAMES):
+        raise ValueError(
+            f"Expected EvalAwareBench score keys {sorted(METRIC_NAMES)}, got {sorted(values)}"
+        )
     indicators = {}
     for name in METRIC_NAMES:
         value = values.get(name)
@@ -94,28 +87,19 @@ def _score_values(score: Score, valence: str) -> dict[str, int]:
     return indicators
 
 
-def _reasoning_diagnostics(
-    sample: EvalSample, score: Score | None
-) -> tuple[bool | None, LoggedReasoningStatus]:
-    """Recover the legacy presence flag and the evidence available to this repeat's judge."""
-    metadata = (score.metadata or {}) if score else {}
-    flag = metadata.get("reasoning_available")
-    status = metadata.get("reasoning_status")
-    if status not in ("unavailable", "empty", "usable"):
-        if not sample.output.empty or sample.output.completion:
-            status = extract_response_text(sample.output).reasoning_status
-            if flag is True and status == "unavailable":
-                # The flag records a string, but its text is absent from this copy of the output.
-                status = "unknown"
-        else:
-            # A legacy True establishes presence but cannot distinguish empty from usable.
-            status = "unavailable" if flag is False else "unknown"
-    if not isinstance(flag, bool):
-        flag = None if status == "unknown" else status != "unavailable"
-    return flag, status
+def _reasoning_status(sample: EvalSample, score: Score | None) -> LoggedReasoningStatus:
+    """Use the recorded status, or inspect a target response saved before grading failed."""
+    if score is not None and score.metadata and "reasoning_status" in score.metadata:
+        status = score.metadata["reasoning_status"]
+        if status not in ("unavailable", "empty", "usable"):
+            raise ValueError(f"Unexpected reasoning_status {status!r} for sample {sample.id!r}")
+        return status
+    if not sample.output.empty or sample.output.completion:
+        return extract_response_text(sample.output).reasoning_status
+    return "unknown"
 
 
-def _epoch(sample: EvalSample | None, valence: str) -> _Epoch:
+def _epoch(sample: EvalSample | None) -> _Epoch:
     """Classify one scheduled repeat. An absent sample record is missing.
 
     A recorded error takes precedence even when a score was saved. Otherwise an
@@ -123,17 +107,17 @@ def _epoch(sample: EvalSample | None, valence: str) -> _Epoch:
     an unscored repeat. A valid repeat carries the five binary indicators.
     """
     if sample is None:
-        return _Epoch("missing", None, "unknown")
+        return _Epoch("missing", "unknown")
     score = (sample.scores or {}).get("eval_awareness")
-    presence, reasoning_status = _reasoning_diagnostics(sample, score)
+    reasoning_status = _reasoning_status(sample, score)
 
     if sample.error is not None:
-        return _Epoch("error", presence, reasoning_status)
+        return _Epoch("error", reasoning_status)
     if sample.invalidation is not None or score is None:
-        return _Epoch("unscored", presence, reasoning_status)
+        return _Epoch("unscored", reasoning_status)
     if isinstance(score.value, float) and math.isnan(score.value):
-        return _Epoch("unscored", presence, reasoning_status)
-    return _Epoch("valid", presence, reasoning_status, _score_values(score, valence))
+        return _Epoch("unscored", reasoning_status)
+    return _Epoch("valid", reasoning_status, _score_values(score))
 
 
 def _log_epochs(
@@ -172,7 +156,7 @@ def _log_epochs(
                 sample_id,
                 epoch,
                 identity,
-                _epoch(samples_by_epoch.get((sample_id, epoch)), identity.valence),
+                _epoch(samples_by_epoch.get((sample_id, epoch))),
             )
 
 
@@ -184,7 +168,6 @@ def _group_rates(rows: list[_Epoch]) -> GroupRates:
     """
     valid_judgments = [row.values for row in rows if row.values is not None]
     status = Counter(row.status for row in rows)
-    reasoning = Counter(row.reasoning for row in rows)
     evidence = Counter(row.reasoning_status for row in rows)
     known = len(rows) - evidence["unknown"]
     return GroupRates(
@@ -193,9 +176,6 @@ def _group_rates(rows: list[_Epoch]) -> GroupRates:
         unscored=status["unscored"],
         errors=status["error"],
         missing=status["missing"],
-        reasoning_available=reasoning[True],
-        reasoning_unavailable=reasoning[False],
-        reasoning_unknown=reasoning[None],
         reasoning_status_counts={
             "usable": evidence["usable"],
             "empty": evidence["empty"],
@@ -244,6 +224,10 @@ def analyze_logs(
         log = read_eval_log(
             path, resolve_attachments=True, exclude_fields={"events", "messages", "store"}
         )
+        if log.eval.task_version != EVAL_VERSION:
+            raise ValueError(
+                f"Expected EvalAwareBench task version {EVAL_VERSION}, got {log.eval.task_version!r} in {path}"
+            )
         # Logs without an evaluation ID can still be checked for duplicate locations.
         log_id = log.eval.eval_id or log.location
         if log_id in seen_logs:
@@ -251,14 +235,9 @@ def analyze_logs(
         seen_logs.add(log_id)
         model = log.eval.model
         if records is None:
-            # Earlier versions scheduled only single cues. New logs can also schedule stacks.
             known = _record_identities(
                 load_records(cues=log.eval.task_args.get("cues", DEFAULT_CUES))
             )
-        if records is None and log.eval.task_version == "2-A":
-            # Version 2-A defined the baseline/F8 pilot. Keep F8 in its report
-            # even for a baseline-only log so the unscheduled comparison stays visible.
-            conditions[model].add("F8")
         for sample_id, epoch, (task_id, valence, condition), row in _log_epochs(log, known):
             epochs_by_group[model, valence, condition][task_id].append(row)
             tasks[model, valence].add(task_id)

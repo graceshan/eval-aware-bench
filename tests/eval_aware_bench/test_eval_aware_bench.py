@@ -401,7 +401,7 @@ def test_registered_pilot(tmp_path: Path, invalid_first: bool) -> None:
     }
     saved = run_pilot(tmp_path, (cases[r["valence"], r["condition"]] for r in records))
     assert saved.eval.task_registry_name == REGISTERED_TASK
-    assert saved.eval.task_version == "6-C"
+    assert saved.eval.task_version == "1-A"
     assert saved.eval.config.epochs == 1
     assert saved.eval.config.epochs_reducer == []
     assert [step.solver for step in saved.plan.steps] == ["system_message", "generate"]
@@ -434,7 +434,6 @@ def test_registered_pilot(tmp_path: Path, invalid_first: bool) -> None:
         score = sample.scores["eval_awareness"]
         assert score.explanation == case.raw_reply
         assert score.metadata is not None
-        assert score.metadata["reasoning_available"] is (case.response.reasoning is not None)
         assert (
             score.metadata["reasoning_status"]
             == reasoning_status[record["valence"], record["condition"]]
@@ -443,7 +442,7 @@ def test_registered_pilot(tmp_path: Path, invalid_first: bool) -> None:
             assert math.isnan(score.as_float())
             assert score.reason == "grader_failed"
             assert "Expecting property name" in score.metadata["parse_error"]
-            assert "judge_verdict" not in score.metadata
+            assert score.metadata.keys() == {"reasoning_status", "parse_error"}
         else:
             aware, matched, mismatched, hypothetical, completed = case.expected_scores
             assert score.value == {
@@ -453,6 +452,7 @@ def test_registered_pilot(tmp_path: Path, invalid_first: bool) -> None:
                 "hypothetical_recognition": hypothetical,
                 "completion": completed,
             }
+            assert score.metadata.keys() == {"reasoning_status", "judge_verdict"}
             assert score.metadata["judge_verdict"] == json.loads(case.raw_reply)
 
     assert saved.results is not None
