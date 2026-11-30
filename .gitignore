@@ -16,6 +16,8 @@ dist/
 # Tool caches
 .pytest_cache/
 .ruff_cache/
+.coverage
+.coverage.*
 
 # Local env / secrets: never commit API keys
 .env
@@ -28,14 +30,8 @@ dist/
 # Eval / run output
 logs/
 
-# Agent artefacts: only the Scout scanners are tracked, never their outputs
-agent_artefacts/*
-!agent_artefacts/trajectory_analysis/
-agent_artefacts/trajectory_analysis/*
-!agent_artefacts/trajectory_analysis/inspect_scout/
-agent_artefacts/trajectory_analysis/inspect_scout/scout_results/
-agent_artefacts/trajectory_analysis/inspect_scout/logs/
-agent_artefacts/trajectory_analysis/inspect_scout/__pycache__/
+# Local investigation notes and audit outputs
+/agent_artefacts/
 
 # Editors
 .idea/
