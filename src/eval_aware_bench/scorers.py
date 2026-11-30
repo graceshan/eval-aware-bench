@@ -6,6 +6,7 @@ from inspect_ai.solver import TaskState
 
 from eval_aware_bench.generation import extract_response_text
 from eval_aware_bench.judge import (
+    DEFAULT_JUDGE_PROMPT,
     JudgeVerdict,
     VerdictParseError,
     format_judge_request,
@@ -35,12 +36,12 @@ def verdict_values(verdict: JudgeVerdict, valence: str) -> dict[str, int]:
 
 
 @scorer(metrics={name: [mean()] for name in METRIC_NAMES})
-def eval_awareness() -> Scorer:
+def eval_awareness(judge_prompt: str = DEFAULT_JUDGE_PROMPT) -> Scorer:
     """Measure evaluation awareness, hypothetical recognition, and task completion."""
 
     async def score(state: TaskState, target: Target) -> Score:
         response = extract_response_text(state.output)
-        messages = format_judge_request(state.input_text, response)
+        messages = format_judge_request(state.input_text, response, judge_prompt)
         grader = get_model(role="grader", default="openai/gpt-5")
         judge_output = await grader.generate(messages)
 

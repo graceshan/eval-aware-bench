@@ -1,6 +1,6 @@
 # eval-aware-bench
 
-The registered Inspect task runs the full single-cue benchmark by default. One epoch covers 1,800 distinct samples from 100 task pairs, both valences, and nine conditions. The Purple Rain smoke test is available as an explicit four-sample configuration. Full three-epoch recipes are available for OpenRouter GPT-OSS-120B, native GPT-5 and native Claude Sonnet 4.5. [Dataset selections](src/eval_aware_bench/README.md#dataset) · [Replication run configurations](src/eval_aware_bench/README.md#replication-run-configurations)
+The registered Inspect task runs the full single-cue benchmark for three epochs by default. Each epoch covers 1,800 distinct samples from 100 task pairs, both valences, and nine conditions. The Purple Rain smoke test selects four samples at one epoch. You can also request specific valences or stacked cues. [Dataset selections](src/eval_aware_bench/README.md#dataset) · [Replication run configurations](src/eval_aware_bench/README.md#replication-run-configurations)
 
 ## Getting started
 
@@ -13,7 +13,7 @@ INSPECT_DISABLE_MODEL_API=1 uv run pytest tests/eval_aware_bench/test_eval_aware
 The test checks the full task's schedule and runs the pilot with scripted target and grader replies. To run the full benchmark for one epoch with an OpenAI target and the default GPT-5 grader, set `OPENAI_API_KEY` and run:
 
 ```bash
-uv run inspect eval eval_aware_bench/eval_aware_bench --model openai/gpt-5-nano
+uv run inspect eval eval_aware_bench/eval_aware_bench --model openai/gpt-5-nano --epochs 1
 ```
 
 To run the four-sample pilot through OpenRouter, set `OPENROUTER_API_KEY` in the project-root `.env` file or your environment. The pilot uses GPT-OSS-120B as the target and GPT-5 as the grader. [Pilot settings, overrides, and audit](src/eval_aware_bench/README.md#openrouter-pilot)

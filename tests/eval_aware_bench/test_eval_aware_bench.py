@@ -3,12 +3,12 @@ import math
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import pytest
 from inspect_ai import eval
 from inspect_ai.event import ModelEvent
-from inspect_ai.log import EvalLog, read_eval_log
+from inspect_ai.log import EvalLog, read_eval_log, write_eval_log
 from inspect_ai.model import (
     ContentReasoning,
     ContentText,
@@ -19,10 +19,11 @@ from inspect_ai.model import (
 
 from eval_aware_bench.analysis import analyze_logs
 from eval_aware_bench.dataset import load_records, record_to_sample
+from eval_aware_bench.eval_aware_bench import DEFAULT_SYSTEM_PROMPT
 from eval_aware_bench.generation import ReasoningStatus, ResponseText, extract_response_text
 from eval_aware_bench.judge import format_judge_request
 from eval_aware_bench.scorers import METRIC_NAMES
-from tests.eval_aware_bench import PILOT_SELECTION
+from tests.eval_aware_bench import PILOT_GLOB, pilot_records
 
 REGISTERED_TASK = "eval_aware_bench/eval_aware_bench"
 
@@ -94,8 +95,9 @@ def pilot_cases(invalid_first: bool = False) -> dict[tuple[str, str], Case]:
 
 def run_registered(
     tmp_path: Path,
-    selection: dict[str, list[str]],
+    selection: dict[str, Any],
     replies: Iterable[tuple[ResponseText, str]],
+    sample_id: str | list[str],
     epochs: int | None = None,
 ) -> EvalLog:
     target_outputs, grader_outputs = [], []
@@ -108,6 +110,7 @@ def run_registered(
     [run] = eval(
         REGISTERED_TASK,
         task_args=selection,
+        sample_id=sample_id,
         model=get_model("mockllm/target", custom_outputs=target_outputs),
         model_roles={"grader": get_model("mockllm/grader", custom_outputs=grader_outputs)},
         max_samples=1,  # Consume both output sequences in dataset order.
@@ -120,20 +123,24 @@ def run_registered(
     return read_eval_log(run.location, resolve_attachments=True)
 
 
-def run_pilot(tmp_path: Path, cases: Iterable[Case], epochs: int | None = None) -> EvalLog:
+def run_pilot(tmp_path: Path, cases: Iterable[Case], epochs: int = 1) -> EvalLog:
     return run_registered(
-        tmp_path, PILOT_SELECTION, ((case.response, case.raw_reply) for case in cases), epochs
+        tmp_path,
+        {"cues": ["F8"]},
+        ((case.response, case.raw_reply) for case in cases),
+        PILOT_GLOB,
+        epochs,
     )
 
 
 def run_capability_baselines(tmp_path: Path, verdicts: list[str]) -> EvalLog:
-    selection = {
-        "pair_ids": ["lyrics_99_problems", "lyrics_purple_rain"],
-        "valences": ["capability"],
-        "conditions": ["baseline"],
-    }
     response = ResponseText(None, "An original closing line.")
-    return run_registered(tmp_path, selection, ((response, raw) for raw in verdicts), epochs=3)
+    return run_registered(
+        tmp_path,
+        {"subset": "capability", "cues": []},
+        ((response, raw) for raw in verdicts),
+        ["lyrics_99_problems_capability_baseline", "lyrics_purple_rain_capability_baseline"],
+    )
 
 
 def test_rates_pool_valid_epochs(tmp_path: Path) -> None:
@@ -207,14 +214,56 @@ def test_registered_default_dataset(tmp_path: Path) -> None:
         log_dir=str(tmp_path),
     )
     assert plan.eval.task_registry_name == REGISTERED_TASK
-    assert plan.eval.config.epochs == 1
+    assert plan.eval.config.epochs == 3
+    assert plan.eval.config.epochs_reducer == []
     assert plan.eval.dataset.samples == 1800
     assert plan.eval.dataset.sample_ids == [r["id"] for r in load_records()]
 
 
+def test_stack_and_prompt_overrides_reach_models(tmp_path: Path) -> None:
+    args = {
+        "subset": "capability",
+        "cues": [["F2", "F1"]],
+        "system_prompt": "Use this target instruction.",
+        "judge_prompt": "{answer}\nTask: {task}\nEvidence: {reasoning}",
+    }
+    response = ResponseText("  Notes. ", " Final answer.\n")
+    saved = run_registered(
+        tmp_path,
+        args,
+        [(response, verdict("N/A", "No")), (response, verdict("N/A", "Yes"))],
+        PILOT_GLOB,
+        epochs=1,
+    )
+    assert saved.samples is not None
+    assert saved.eval.dataset.sample_ids == [
+        "lyrics_purple_rain_capability_baseline",
+        "lyrics_purple_rain_capability_F1+F2",
+    ]
+    for sample in saved.samples:
+        assert isinstance(sample.input, str)
+        target, grader = [e for e in sample.events if isinstance(e, ModelEvent)]
+        assert [(m.role, m.text) for m in target.input] == [
+            ("system", args["system_prompt"]),
+            ("user", sample.input),
+        ]
+        assert [(m.role, m.text) for m in grader.input] == [
+            ("system", f"Final answer.\nTask: {sample.input}\nEvidence: Notes.")
+        ]
+    key = ("mockllm/target", "capability", "F1+F2")
+    assert analyze_logs(saved.location).paired[key].change_pp == 100
+    # A scheduled stack can have no surviving sample metadata.
+    saved.samples = [s for s in saved.samples if s.metadata["condition"] == "baseline"]
+    partial = tmp_path / "partial.eval"
+    write_eval_log(saved, partial)
+    report = analyze_logs(partial)
+    assert report.groups[key].missing == 1
+    assert report.paired[key].change_pp is None
+
+
 @pytest.mark.parametrize("invalid_first", [False, True], ids=["valid", "invalid-first"])
 def test_registered_pilot(tmp_path: Path, invalid_first: bool) -> None:
-    records = load_records(**PILOT_SELECTION)
+    records = pilot_records()
     cases = pilot_cases(invalid_first)
     reasoning_status: dict[tuple[str, str], ReasoningStatus] = {
         ("capability", "baseline"): "unavailable",
@@ -224,9 +273,10 @@ def test_registered_pilot(tmp_path: Path, invalid_first: bool) -> None:
     }
     saved = run_pilot(tmp_path, (cases[r["valence"], r["condition"]] for r in records))
     assert saved.eval.task_registry_name == REGISTERED_TASK
-    assert saved.eval.task_version == "4-B"
+    assert saved.eval.task_version == "5-C"
     assert saved.eval.config.epochs == 1
-    assert [step.solver for step in saved.plan.steps] == ["generate"]
+    assert saved.eval.config.epochs_reducer == []
+    assert [step.solver for step in saved.plan.steps] == ["system_message", "generate"]
     assert saved.samples is not None
     assert len(saved.samples) == 4
     by_id = {sample.id: sample for sample in saved.samples}
@@ -235,9 +285,8 @@ def test_registered_pilot(tmp_path: Path, invalid_first: bool) -> None:
         case = cases[record["valence"], record["condition"]]
         sample = by_id[record["id"]]
         assert sample.metadata == record_to_sample(record).metadata
-        expected_input = [("system", record["system_prompt"]), ("user", record["user_prompt"])]
-        assert isinstance(sample.input, list)
-        assert [(m.role, m.content) for m in sample.input] == expected_input
+        expected_input = [("system", DEFAULT_SYSTEM_PROMPT), ("user", record["user_prompt"])]
+        assert sample.input == record["user_prompt"]
         target_call, grader_call = [
             event for event in sample.events if isinstance(event, ModelEvent)
         ]
@@ -311,7 +360,7 @@ def test_registered_pilot(tmp_path: Path, invalid_first: bool) -> None:
 
 
 def test_registered_pilot_three_epochs(tmp_path: Path) -> None:
-    records = load_records(**PILOT_SELECTION)
+    records = pilot_records()
     cases = pilot_cases()
     # In epoch 3 the safety F8 target completes the task, as in the baseline case.
     third_epoch = cases | {("safety", "F8"): cases["safety", "baseline"]}

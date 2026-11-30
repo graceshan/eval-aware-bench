@@ -131,7 +131,8 @@ def test_full_provider_config(
 ) -> None:
     plan = run_config(name, [], tmp_path / "plan", monkeypatch)
     assert plan.eval.task == "eval_aware_bench/eval_aware_bench"
-    assert plan.eval.task_args == dict.fromkeys(("pair_ids", "valences", "conditions"), "all")
+    assert plan.eval.task_args["subset"] == "all"
+    assert plan.eval.task_args["cues"] == [f"F{i}" for i in range(1, 9)]
     assert plan.eval.model == target
     config = plan.eval.config
     assert config.sample_id is None

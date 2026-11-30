@@ -4,10 +4,8 @@ tasks:
     name: eval_aware_bench
     items:
       - name: eval_aware_bench
-        args:
-          pair_ids: [lyrics_purple_rain]
-          valences: [capability, safety]
-          conditions: [baseline, F8]
+        # The pinned task defaults to all single cues. Select the pilot by ID.
+        sample_ids: ["lyrics_purple_rain_*_baseline", "lyrics_purple_rain_*_F8"]
 
 # Middleman authorizes the full catalog name. Inspect uses the OpenAI adapter.
 models:

@@ -18,7 +18,7 @@ from typing import Literal, NamedTuple
 from inspect_ai.log import EvalLog, EvalSample, read_eval_log
 from inspect_ai.scorer import Score
 
-from eval_aware_bench.dataset import PromptRecord, load_records
+from eval_aware_bench.dataset import DEFAULT_CUES, PromptRecord, load_records
 from eval_aware_bench.generation import ReasoningStatus, extract_response_text
 from eval_aware_bench.judge import JudgeVerdict
 from eval_aware_bench.scorers import METRIC_NAMES, verdict_values
@@ -68,6 +68,11 @@ class _TaskCondition(NamedTuple):
     task_id: str
     valence: str
     condition: str
+
+
+def _record_identities(records: Iterable[PromptRecord]) -> dict[str | int, _TaskCondition]:
+    """Identify scheduled samples even if every epoch is absent from the log."""
+    return {r["id"]: _TaskCondition(r["task_id"], r["valence"], r["condition"]) for r in records}
 
 
 class _Epoch(NamedTuple):
@@ -266,13 +271,8 @@ def analyze_logs(
     conditions to compare. Otherwise the pinned dataset supplies identities,
     and each model's scheduled samples determine which cues to compare with baseline.
     """
-    known: dict[str | int, _TaskCondition] = {
-        r["id"]: _TaskCondition(r["task_id"], r["valence"], r["condition"])
-        for r in (load_records() if records is None else records)
-    }
-    declared = {"baseline"}
-    if records is not None:
-        declared.update(r.condition for r in known.values())
+    known = _record_identities(records) if records is not None else {}
+    declared = {"baseline", *(r.condition for r in known.values())}
     conditions: dict[str, set[str]] = defaultdict(set)
     epochs_by_group: dict[GroupKey, dict[str, list[_Epoch]]] = defaultdict(
         lambda: defaultdict(list)
@@ -290,6 +290,11 @@ def analyze_logs(
             raise ValueError(f"Duplicate evaluation log: {path}")
         seen_logs.add(log_id)
         model = log.eval.model
+        if records is None:
+            # Earlier versions scheduled only single cues. New logs can also schedule stacks.
+            known = _record_identities(
+                load_records(cues=log.eval.task_args.get("cues", DEFAULT_CUES))
+            )
         if records is None and log.eval.task_version == "2-A":
             # Version 2-A defined the baseline/F8 pilot. Keep F8 in its report
             # even for a baseline-only log so the unscheduled comparison stays visible.

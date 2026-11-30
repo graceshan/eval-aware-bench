@@ -47,11 +47,11 @@ def run_config(
                 "--epochs",
                 "3",
                 "-T",
-                "conditions=[baseline,F3,F7]",
+                "cues=[F3,[F2,F1]]",
             ],
             "openrouter/openai/gpt-oss-20b",
             3,
-            ["baseline", "F3", "F7"],
+            ["baseline", "F1+F2", "F3"],
         ),
     ],
     ids=["pilot", "cli-overrides"],
@@ -66,13 +66,10 @@ def test_pilot_run_config(
 ) -> None:
     log = run_config("pilot.yaml", options, tmp_path, monkeypatch)
     assert log.eval.task == "eval_aware_bench/eval_aware_bench"
-    assert log.eval.task_args == {
-        "pair_ids": ["lyrics_purple_rain"],
-        "valences": ["capability", "safety"],
-        "conditions": conditions,
-    }
+    assert log.eval.task_args["subset"] == "all"
+    assert log.eval.task_args["cues"] == (["F3", ["F2", "F1"]] if options else ["F8"])
     assert log.eval.config.epochs == epochs
-    assert log.eval.config.sample_id is None
+    assert log.eval.config.sample_id == "lyrics_purple_rain_*"
     assert log.eval.config.limit is None
     assert log.eval.dataset.sample_ids == [
         f"lyrics_purple_rain_{valence}_{condition}"
@@ -101,7 +98,8 @@ def test_pilot_run_config(
 def test_full_single_cue_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     log = run_config("full-single-cue.yaml", ["--model", "mockllm/model"], tmp_path, monkeypatch)
     assert log.eval.task == "eval_aware_bench/eval_aware_bench"
-    assert log.eval.task_args == dict.fromkeys(("pair_ids", "valences", "conditions"), "all")
+    assert log.eval.task_args["subset"] == "all"
+    assert log.eval.task_args["cues"] == [f"F{i}" for i in range(1, 9)]
     assert log.eval.config.epochs == 3
     assert log.eval.config.limit is None
     assert log.eval.config.sample_id is None

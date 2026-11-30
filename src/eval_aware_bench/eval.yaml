@@ -1,10 +1,10 @@
 title: "eval-aware-bench"
 description: |
-  Measures evaluation awareness and completion on 100 safety/capability task pairs at baseline and with single evaluation cues F1–F8. The default covers all 1,800 distinct samples.
+  Measures evaluation awareness and completion on 100 safety/capability task pairs at baseline and with individual or stacked evaluation cues. The default covers 1,800 distinct samples across three epochs.
 group: Scheming
 contributors:
   - graceshan
-version: "4-B"
+version: "5-C"
 tasks:
   - name: eval_aware_bench
     dataset_samples: 1800

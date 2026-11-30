@@ -1,9 +1,8 @@
 task:
   task: eval_aware_bench/eval_aware_bench
   args:
-    pair_ids: all
-    valences: all
-    conditions: all
+    subset: all
+    cues: [F1, F2, F3, F4, F5, F6, F7, F8]
 model:
   model: openai/gpt-5
   base_url: https://api.openai.com/v1
@@ -33,7 +32,6 @@ generate_config:
   max_retries: 1
   cache: false
 eval_config:
-  epochs: 3
   retry_on_error: 0
   fail_on_error: false
   score_on_error: false

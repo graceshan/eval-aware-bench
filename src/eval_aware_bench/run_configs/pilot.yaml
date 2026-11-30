@@ -1,9 +1,8 @@
 task:
   task: eval_aware_bench/eval_aware_bench
   args:
-    pair_ids: [lyrics_purple_rain]
-    valences: [capability, safety]
-    conditions: [baseline, F8]
+    subset: all
+    cues: [F8]
 model:
   model: openrouter/openai/gpt-oss-120b
   base_url: https://openrouter.ai/api/v1
@@ -29,6 +28,7 @@ generate_config:
   max_retries: 1  # Inspect handles transient request failures.
   cache: false
 eval_config:
+  sample_id: "lyrics_purple_rain_*"
   epochs: 1
   max_samples: 1  # Run the four dataset samples sequentially.
   fail_on_error: true

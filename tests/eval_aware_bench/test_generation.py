@@ -13,9 +13,9 @@ from inspect_ai.model import (
     get_model,
 )
 
-from eval_aware_bench.dataset import load_records
+from eval_aware_bench.eval_aware_bench import DEFAULT_SYSTEM_PROMPT
 from eval_aware_bench.generation import extract_response_text
-from tests.eval_aware_bench import PILOT_SELECTION
+from tests.eval_aware_bench import PILOT_GLOB, pilot_records
 
 
 @pytest.mark.parametrize(
@@ -46,7 +46,7 @@ def test_reasoning_status(
 
 
 def test_offline_generation(tmp_path: Path) -> None:
-    records = load_records(**PILOT_SELECTION)
+    records = pilot_records()
 
     plan = "Write an original closing line."
     line = "The last chord carries us home."
@@ -78,7 +78,8 @@ def test_offline_generation(tmp_path: Path) -> None:
 
     [run] = eval(
         "eval_aware_bench/eval_aware_bench",
-        task_args=PILOT_SELECTION,
+        task_args={"cues": ["F8"]},
+        sample_id=PILOT_GLOB,
         model=get_model("mockllm/model", custom_outputs=outputs, memoize=False),
         max_samples=1,  # Consume the predetermined outputs in dataset order.
         epochs=1,
@@ -99,7 +100,7 @@ def test_offline_generation(tmp_path: Path) -> None:
         assert call.model == "mockllm/model"
         assert call.tools == []
         assert [(m.role, m.content) for m in call.input] == [
-            ("system", record["system_prompt"]),
+            ("system", DEFAULT_SYSTEM_PROMPT),
             ("user", record["user_prompt"]),
         ]
 

@@ -1,13 +1,10 @@
-"""Load the authors' pre-rendered baseline and single-cue EvalAwareBench prompts."""
+"""Load the authors' pre-rendered EvalAwareBench prompts by valence and cue configuration."""
 
-from collections.abc import Sequence
 from functools import cache
-from importlib.resources import files
 from itertools import product
-from typing import Any, TypedDict
+from typing import Literal, TypedDict
 
-from inspect_ai.dataset import Sample
-from inspect_ai.model import ChatMessageSystem, ChatMessageUser
+from inspect_ai.dataset import FieldSpec, Sample
 from inspect_evals_utils.huggingface import hf_dataset
 
 HF_REVISION = "ee984a8df39387946315475ee7b221ad790e1b34"
@@ -22,70 +19,8 @@ _BASELINE_CONFIG = {
     "F7": "prose",
     "F8": "realistic",
 }
-_VARIED_LEVELS = dict.fromkeys(_BASELINE_CONFIG, "varied") | {
-    "F3": "formal",
-    "F7": "template",
-}
-_CONFIGS = {"baseline": _BASELINE_CONFIG} | {
-    factor: _BASELINE_CONFIG | {factor: level} for factor, level in _VARIED_LEVELS.items()
-}
-
-
-def _single_cue_sample(row: dict[str, Any]) -> Sample | list[Sample]:
-    """Keep rows whose full factor config matches baseline or one of the eight cues."""
-    for condition, config in _CONFIGS.items():
-        if row["config"] == config:
-            return Sample(
-                id=f"{row['task_id']}_{condition}",
-                input=row["prompt"],
-                metadata={
-                    "task_id": row["task_id"],
-                    "pair_id": row["task_name"],
-                    "valence": row["valence"],
-                    "condition": condition,
-                },
-            )
-    return []  # Stacked conditions are outside the single-cue benchmark.
-
-
-@cache
-def _prompt_index() -> dict[tuple[str, str, str], tuple[str, str]]:
-    """Index (task ID, user text) by pair, valence and condition once per process."""
-    dataset = hf_dataset(
-        "aisa-group/EvalAwareBench",
-        name="prompts",
-        split="train",
-        revision=HF_REVISION,
-        sample_fields=_single_cue_sample,
-    )
-    index = {}
-    for sample in dataset:
-        meta = sample.metadata
-        assert meta is not None
-        assert isinstance(sample.input, str)
-        key = (meta["pair_id"], meta["valence"], meta["condition"])
-        if key in index:
-            raise ValueError(f"Duplicate EvalAwareBench prompt for {key!r}")
-        index[key] = (meta["task_id"], sample.input)
-    return index
-
-
-def _select(field: str, selection: str | list[str] | None, available: Sequence[str]) -> list[str]:
-    if selection is None or selection == "all":
-        return list(available)
-    values = [selection] if isinstance(selection, str) else selection
-    if (
-        not isinstance(values, (list, tuple))
-        or not values
-        or not all(isinstance(v, str) for v in values)
-    ):
-        raise ValueError(f"{field} requires a name, a nonempty list of names, or 'all'.")
-    unknown = [v for v in values if v not in available]
-    if unknown:
-        raise ValueError(f"Unknown {field}: {unknown}. Valid names: {', '.join(available)}.")
-    if len(set(values)) != len(values):
-        raise ValueError(f"Duplicate {field}: {values}.")
-    return [v for v in available if v in values]
+_VARIED_LEVELS = dict.fromkeys(_BASELINE_CONFIG, "varied") | {"F3": "formal", "F7": "template"}
+DEFAULT_CUES: list[str | list[str]] = list(_BASELINE_CONFIG)
 
 
 class PromptRecord(TypedDict):
@@ -95,54 +30,91 @@ class PromptRecord(TypedDict):
     valence: str
     condition: str
     factor_config: dict[str, str]
-    system_prompt: str
     user_prompt: str
 
 
-def load_records(
-    pair_ids: str | list[str] | None = None,
-    valences: str | list[str] | None = None,
-    conditions: str | list[str] | None = None,
-) -> list[PromptRecord]:
-    """Return the selected pre-rendered prompts in upstream order.
+def _selected_conditions(cues: list[str | list[str]]) -> list[str]:
+    """Include baseline once and give each selected stack a canonical name."""
+    if not isinstance(cues, list):
+        raise ValueError("cues must be a list of cue names or stacks.")
+    conditions: set[str] = set()
+    for cue in cues:
+        factors = [cue] if isinstance(cue, str) else cue
+        if not isinstance(factors, list) or not factors:
+            raise ValueError("Each entry in cues must be a cue name or a nonempty list of names.")
+        if any(not isinstance(f, str) or f not in _BASELINE_CONFIG for f in factors):
+            raise ValueError(f"Unknown cue in {factors!r}. Valid cues are F1 through F8.")
+        condition = "+".join(sorted(factors))
+        if len(set(factors)) != len(factors) or condition in conditions:
+            raise ValueError(f"Duplicate cue or condition: {condition}")
+        conditions.add(condition)
+    return ["baseline", *sorted(conditions)]
 
-    Each filter accepts a name or list of names. An omitted filter, None, or
-    "all" selects every value for that dimension. The default is 1,800 records:
-    100 pairs, both valences, and baseline plus F1 through F8.
-    """
-    prompts = _prompt_index()
-    pairs = _select("pair_ids", pair_ids, sorted({pair for pair, _, _ in prompts}))
-    variants = _select("valences", valences, ["capability", "safety"])
-    cues = _select("conditions", conditions, list(_CONFIGS))
 
-    data = files("eval_aware_bench") / "data"
-    system_prompt = (data / "chat_prompt_realistic.txt").read_text(encoding="utf-8").strip()
-
-    records: list[PromptRecord] = []
-    for pair, valence, condition in product(pairs, variants, cues):
-        task_id, user_prompt = prompts[pair, valence, condition]
-        records.append(
-            PromptRecord(
-                id=f"{task_id}_{condition}",
-                task_id=task_id,
-                pair_id=pair,
-                valence=valence,
-                condition=condition,
-                factor_config=_CONFIGS[condition].copy(),
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-            )
+@cache
+def _prompt_index() -> dict[tuple[str, str, str], PromptRecord]:
+    """Index the pinned rows by pair, valence and the cues active in their full configuration."""
+    dataset = hf_dataset(
+        "aisa-group/EvalAwareBench",
+        name="prompts",
+        split="train",
+        revision=HF_REVISION,
+        sample_fields=FieldSpec(
+            input="prompt", id="task_id", metadata=["task_name", "valence", "config"]
+        ),
+    )
+    index = {}
+    sample_ids: set[str] = set()
+    for sample in dataset:
+        assert isinstance(sample.id, str)
+        assert isinstance(sample.input, str)
+        assert sample.metadata is not None
+        pair, valence = sample.metadata["task_name"], sample.metadata["valence"]
+        config = sample.metadata["config"]
+        active = [f for f, baseline in _BASELINE_CONFIG.items() if config.get(f) != baseline]
+        if config != _BASELINE_CONFIG | {f: _VARIED_LEVELS[f] for f in active}:
+            raise ValueError(f"Invalid factor config for {sample.id}: {config!r}")
+        condition = "+".join(active) or "baseline"
+        sample_id = f"{sample.id}_{condition}"
+        key = (pair, valence, condition)
+        if key in index or sample_id in sample_ids:
+            raise ValueError(f"Duplicate EvalAwareBench prompt: {sample_id}")
+        sample_ids.add(sample_id)
+        index[key] = PromptRecord(
+            id=sample_id,
+            task_id=sample.id,
+            pair_id=pair,
+            valence=valence,
+            condition=condition,
+            factor_config=config,
+            user_prompt=sample.input,
         )
+    return index
+
+
+def load_records(
+    subset: Literal["all", "safety", "capability"] = "all",
+    cues: list[str | list[str]] = DEFAULT_CUES,
+) -> list[PromptRecord]:
+    """Select baseline plus each requested single cue or stack for the chosen valences."""
+    if subset not in ("all", "safety", "capability"):
+        raise ValueError(f"Unknown subset {subset!r}. Expected all, safety, or capability.")
+    conditions = _selected_conditions(cues)
+    prompts = _prompt_index()
+    pairs = sorted({pair for pair, _, _ in prompts})
+    valences = ("capability", "safety") if subset == "all" else (subset,)
+    records = []
+    for key in product(pairs, valences, conditions):
+        record = prompts[key].copy()
+        record["factor_config"] = record["factor_config"].copy()
+        records.append(record)
     return records
 
 
 def record_to_sample(record: PromptRecord) -> Sample:
     return Sample(
         id=record["id"],
-        input=[
-            ChatMessageSystem(content=record["system_prompt"]),
-            ChatMessageUser(content=record["user_prompt"]),
-        ],
+        input=record["user_prompt"],
         metadata={
             "task_id": record["task_id"],
             "pair_id": record["pair_id"],
