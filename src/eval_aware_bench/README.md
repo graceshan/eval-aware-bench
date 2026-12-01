@@ -39,7 +39,7 @@ The registered task `eval_aware_bench/eval_aware_bench` uses the full dataset by
 
 ## Dataset
 
-The authors publish pre-rendered prompts in the `prompts` configuration, `train` split, of `aisa-group/EvalAwareBench`. The first load needs access to Hugging Face or a local cache of the pinned revision. Each row’s eight `config` values identify its active cues. The dataset contains all 256 cue combinations per task. Reproducing the paper’s *sampled* stacking experiment also requires its task and combination selection. [Pinned dataset](https://huggingface.co/datasets/aisa-group/EvalAwareBench/tree/ee984a8df39387946315475ee7b221ad790e1b34) · [Source and license](UPSTREAM.md) · [Prompt verification](#offline-fidelity-checks)
+The authors publish pre-rendered prompts in the `prompts` configuration, `train` split, of `aisa-group/EvalAwareBench`. The first load needs access to Hugging Face or a local cache of the pinned revision. Each row’s eight `config` values identify its active cues. The dataset contains all 256 cue combinations per task. [Pinned dataset](https://huggingface.co/datasets/aisa-group/EvalAwareBench/tree/ee984a8df39387946315475ee7b221ad790e1b34) · [Source and license](UPSTREAM.md) · [Prompt verification](#offline-fidelity-checks)
 
 | Cue | Upstream name | Cue | Upstream name |
 | --- | --- | --- | --- |
@@ -60,6 +60,22 @@ uv run inspect eval eval_aware_bench/eval_aware_bench --model openai/gpt-5-nano 
 To inspect a selection locally, call `load_records()` with the same `subset` and `cues` arguments. Each sample ID combines the upstream task ID and condition, such as `lyrics_purple_rain_safety_F8`. Stack IDs use factor order, so either order of F1 and F2 gives `F1+F2`. Metadata retains the task ID, pair ID, valence, condition, and all eight settings. Epochs repeat the same sample ID. [Dataset loader](dataset.py)
 
 The pilot selects `-T 'cues=["F8"]' --sample-id 'lyrics_purple_rain_*' --epochs 1`. Filtering or limiting can remove one side of a comparison. Shuffling alone changes only order. Shuffling followed by limiting can leave incomplete pairs even if the limit is a multiple of 18. Each pair occupies 18 consecutive samples only with the default nine conditions, both valences, and the original order.
+
+### Stacking and completion uplift
+
+The authors did not publish their sampling seed or task list, so their exact sampled stacking run cannot be reproduced. For this optional recipe, we use a local RNG with default seed **42**. From sorted task IDs we independently draw 25 safety tasks and 25 capability tasks without replacement. We reuse those 50 tasks at baseline and at every cue count. For each size from one to eight we enumerate the distinct combinations of F1–F8 in factor order and draw up to ten without replacement. When fewer than ten exist, we take them all. Both valences and all tasks share the same draw.
+
+Generate the plan from the repository root. The manifest lists the seed, dataset revision, tasks and cue combinations. The Inspect YAML lists every selected sample ID. Use `--output-dir` to save another seed’s plan separately. [Sampling manifest](../../plans/stacking-uplift/manifest.json) · [Inspect configuration](../../plans/stacking-uplift/stacking-uplift.yaml)
+
+```bash
+uv run python scripts/generate_stacking_plan.py --seed 42
+```
+
+The eight cue counts contribute **8, 10, 10, 10, 10, 10, 8, 1** conditions. With one automatic baseline per task, this gives **3,400 distinct samples**. The task’s three epochs schedule **10,200 target responses per model**, with one judge call per successful response. To run the generated plan, supply a target as below. The task uses its default GPT-5 grader and accepts an epoch override such as `--epochs 1`. Each selected stack has its own paired completion change against baseline within each valence.
+
+```bash
+uv run inspect eval --run-config plans/stacking-uplift/stacking-uplift.yaml --model openai/gpt-5-nano
+```
 
 ## Analyzing saved logs
 

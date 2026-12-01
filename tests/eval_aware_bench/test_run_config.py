@@ -11,7 +11,7 @@ from inspect_ai.log import EvalLog, read_eval_log
 
 
 def run_config(
-    name: str,
+    name: str | Path,
     options: list[str],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -22,7 +22,7 @@ def run_config(
         monkeypatch.setenv(key, "offline")
     if not run_samples:
         monkeypatch.setenv("INSPECT_DISABLE_MODEL_API", "1")
-    config = files("eval_aware_bench") / "run_configs" / name
+    config = name if isinstance(name, Path) else files("eval_aware_bench") / "run_configs" / name
     with as_file(config) as path:
         args = ["inspect", "eval", "--run-config", str(path), "--log-dir", str(tmp_path)]
         monkeypatch.setattr(sys, "argv", [*args, "--display", "none", *options])
