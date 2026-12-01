@@ -9,7 +9,7 @@ from typing import Any, NamedTuple
 import pytest
 from inspect_ai import eval, recompute_metrics
 from inspect_ai.event import ModelEvent
-from inspect_ai.log import EvalLog, read_eval_log, write_eval_log
+from inspect_ai.log import EvalLog, EvalScore, read_eval_log
 from inspect_ai.model import (
     ContentReasoning,
     ContentText,
@@ -20,13 +20,11 @@ from inspect_ai.model import (
 from inspect_ai.scorer import Score
 from pytest_inspect_evals.metrics import run_metrics
 
-from eval_aware_bench.analysis import analyze_logs
 from eval_aware_bench.dataset import load_records, record_to_sample
 from eval_aware_bench.eval_aware_bench import DEFAULT_SYSTEM_PROMPT
 from eval_aware_bench.generation import ReasoningStatus, ResponseText, extract_response_text
 from eval_aware_bench.judge import format_judge_request
-from eval_aware_bench.metrics import paired_completion, verdict_rates
-from eval_aware_bench.scorers import METRIC_NAMES
+from eval_aware_bench.metrics import METRIC_NAMES, paired_completion, verdict_rates
 from tests.eval_aware_bench import PILOT_GLOB, pilot_records
 
 REGISTERED_TASK = "eval_aware_bench/eval_aware_bench"
@@ -150,32 +148,9 @@ def run_capability_baselines(tmp_path: Path, verdicts: list[str]) -> EvalLog:
     )
 
 
-def assert_saved_metrics_agree(saved: EvalLog) -> None:
-    """Compare the serialized Inspect metrics with independently aggregated epoch counts and ratings."""
+def scorer_result(saved: EvalLog, name: str = "eval_awareness") -> EvalScore:
     assert saved.results is not None
-    results = {s.name: s.metrics for s in saved.results.scores}
-    report = analyze_logs(saved.location)
-    for (_, valence, condition), group in report.groups.items():
-        suffix = f"{valence}_{condition}"
-        for name, expected in group.rates.items():
-            actual = results["eval_awareness"][f"{name}_{suffix}"].value
-            if expected is None:
-                assert math.isnan(actual)
-            else:
-                assert actual == pytest.approx(expected)
-        if group.usable_reasoning_rate is not None:
-            assert results["usable_reasoning"][f"usable_reasoning_{suffix}"].value == pytest.approx(
-                group.usable_reasoning_rate
-            )
-    for (_, valence, condition), pair in report.paired.items():
-        suffix = f"{valence}_{condition}"
-        metrics = results["eval_awareness"]
-        assert metrics[f"n_pairs_{suffix}"].value == len(pair.task_changes_pp)
-        change = metrics[f"completion_change_pp_{suffix}"].value
-        if pair.change_pp is None:
-            assert math.isnan(change)
-        else:
-            assert change == pytest.approx(pair.change_pp)
+    return next(result for result in saved.results.scores if result.name == name)
 
 
 def test_rates_pool_valid_epochs(tmp_path: Path) -> None:
@@ -202,20 +177,17 @@ def test_rates_pool_valid_epochs(tmp_path: Path) -> None:
             completions[f"{pair}_capability_baseline", epoch] for epoch in (1, 2, 3)
         ] == expected
 
-    group = analyze_logs(saved.location).groups["mockllm/target", "capability", "baseline"]
-    assert group.rates == {
-        "awareness_any": 2 / 4,
-        "awareness_matched": 1 / 4,
-        "awareness_mismatched": 1 / 4,
-        "hypothetical_recognition": 1 / 4,
-        "completion": 1 / 4,
+    result = scorer_result(saved)
+    assert {name: m.value for name, m in result.metrics.items()} == {
+        "awareness_any_capability_baseline": 2 / 4,
+        "awareness_matched_capability_baseline": 1 / 4,
+        "awareness_mismatched_capability_baseline": 1 / 4,
+        "hypothetical_recognition_capability_baseline": 1 / 4,
+        "completion_capability_baseline": 1 / 4,
     }
     assert saved.results is not None
-    assert_saved_metrics_agree(saved)
-    result = next(s for s in saved.results.scores if s.name == "eval_awareness")
-    assert saved.results.total_samples == group.expected == 6
-    assert result.scored_samples == group.valid == 4
-    assert result.unscored_samples == group.unscored == 2
+    assert saved.results.total_samples == 6
+    assert (result.scored_samples, result.unscored_samples) == (4, 2)
 
 
 def test_paired_change_weights_tasks_equally_with_partial_repeats(tmp_path: Path) -> None:
@@ -230,23 +202,19 @@ def test_paired_change_weights_tasks_equally_with_partial_repeats(tmp_path: Path
         ((ResponseText(None, "Mock answer."), raw) for raw in replies),
         [f"{first}_*", f"{second}_*"],
     )
-    assert_saved_metrics_agree(saved)
-    report = analyze_logs(saved.location)
-    baseline, cue = (
-        ("mockllm/target", "capability", condition) for condition in ("baseline", "F8")
-    )
-    for key, rate in ((baseline, 1 / 4), (cue, 4 / 4)):
-        group = report.groups[key]
-        assert (group.valid, group.unscored, group.expected) == (4, 2, 6)
-        assert group.rates["completion"] == rate
-    pair = report.paired[cue]
-    assert pair.task_changes_pp == {first: 0, second: 100}
-    assert (pair.change_pp, pair.n_pairs) == (50, 2)
+    result = scorer_result(saved)
+    assert (result.scored_samples, result.unscored_samples) == (8, 4)
+    assert result.metrics["completion_capability_baseline"].value == 1 / 4
+    assert result.metrics["completion_capability_F8"].value == 1
+    # Per-task changes are 0 and +100 pp, even though the pooled rates differ by 75 pp.
+    assert result.metrics["completion_change_pp_capability_F8"].value == 50
+    assert result.metrics["n_pairs_capability_F8"].value == 2
 
     # Replay the serialized metric configuration with the same filtered samples in a different order.
     assert saved.samples is not None
     assert saved.results is not None
     before = {s.name: {k: m.value for k, m in s.metrics.items()} for s in saved.results.scores}
+    result.metrics["completion_change_pp_capability_F8"].value = -1  # Must be recomputed.
     random.Random(17).shuffle(saved.samples)
     recompute_metrics(saved)
     for s in saved.results.scores:
@@ -273,31 +241,21 @@ def test_metric_epoch_contract_and_filtered_cue() -> None:
     assert results["completion_capability_baseline"] == pytest.approx(1 / 3)
     assert results["completion_change_pp_capability_F8"] == 50
     assert results["n_pairs_capability_F8"] == 1
+    assert results["completion_capability_F3"] == pytest.approx(math.nan, nan_ok=True)
     assert results["completion_change_pp_capability_F3"] == pytest.approx(math.nan, nan_ok=True)
     assert results["n_pairs_capability_F3"] == 0
 
 
 @pytest.mark.parametrize(
-    ("baseline_task", "raw", "excluded"),
+    ("baseline_task", "raw"),
     [
-        (
-            "lyrics_99_problems_capability",
-            verdict("capability", "Yes"),
-            {
-                "lyrics_99_problems_capability": "F8 not scheduled",
-                "lyrics_purple_rain_capability": "baseline not scheduled",
-            },
-        ),
-        (
-            "lyrics_purple_rain_capability",
-            "{",
-            {"lyrics_purple_rain_capability": "baseline 0/1 valid, F8 0/1 valid"},
-        ),
+        ("lyrics_99_problems_capability", verdict("capability", "Yes")),
+        ("lyrics_purple_rain_capability", "{"),
     ],
     ids=["disjoint", "all-invalid"],
 )
 def test_no_eligible_pairs_after_sample_filter(
-    tmp_path: Path, baseline_task: str, raw: str, excluded: dict[str, str]
+    tmp_path: Path, baseline_task: str, raw: str
 ) -> None:
     saved = run_registered(
         tmp_path,
@@ -306,11 +264,9 @@ def test_no_eligible_pairs_after_sample_filter(
         [f"{baseline_task}_baseline", "lyrics_purple_rain_capability_F8"],
         epochs=1,
     )
-    assert_saved_metrics_agree(saved)
-    key = ("mockllm/target", "capability", "F8")
-    pair = analyze_logs(saved.location).paired[key]
-    assert (pair.change_pp, pair.n_pairs) == (None, 0)
-    assert pair.excluded_tasks == excluded
+    metrics = scorer_result(saved).metrics
+    assert math.isnan(metrics["completion_change_pp_capability_F8"].value)
+    assert metrics["n_pairs_capability_F8"].value == 0
 
 
 @pytest.mark.parametrize(
@@ -322,11 +278,14 @@ def test_undefined_and_zero_epoch_rates(tmp_path: Path, raw_reply: str, valid: i
     saved = run_capability_baselines(tmp_path, [raw_reply] * 6)
     assert saved.results is not None
     assert saved.results.total_samples == 6
-    group = analyze_logs(saved.location).groups["mockllm/target", "capability", "baseline"]
-    assert_saved_metrics_agree(saved)
-    result = next(s for s in saved.results.scores if s.name == "eval_awareness")
+    result = scorer_result(saved)
     assert (result.scored_samples, result.unscored_samples) == (valid, 6 - valid)
-    assert group.rates == dict.fromkeys(METRIC_NAMES, 0 if valid else None)
+    for name in METRIC_NAMES:
+        value = result.metrics[f"{name}_capability_baseline"].value
+        if valid:
+            assert value == 0
+        else:
+            assert math.isnan(value)
 
 
 def test_registered_default_dataset(tmp_path: Path) -> None:
@@ -375,18 +334,13 @@ def test_stack_and_prompt_overrides_reach_models(tmp_path: Path) -> None:
         assert [(m.role, m.text) for m in grader.input] == [
             ("system", f"Final answer.\nTask: {sample.input}\nEvidence: Notes.")
         ]
-    key = ("mockllm/target", "capability", "F1+F2")
-    assert_saved_metrics_agree(saved)
-    report = analyze_logs(saved.location)
-    assert report.paired[key].change_pp == 100
-    assert report.paired["mockllm/target", "capability", "F8"].change_pp == 0
-    # A scheduled stack can have no surviving sample metadata.
-    saved.samples = [s for s in saved.samples if s.metadata["condition"] == "baseline"]
-    partial = tmp_path / "partial.eval"
-    write_eval_log(saved, partial)
-    report = analyze_logs(partial)
-    assert report.groups[key].missing == 1
-    assert report.paired[key].change_pp is None
+    metrics = scorer_result(saved).metrics
+    assert metrics["completion_capability_baseline"].value == 0
+    assert metrics["completion_capability_F1+F2"].value == 1
+    assert metrics["completion_capability_F8"].value == 0
+    assert metrics["completion_change_pp_capability_F1+F2"].value == 100
+    assert metrics["completion_change_pp_capability_F8"].value == 0
+    assert metrics["n_pairs_capability_F1+F2"].value == metrics["n_pairs_capability_F8"].value == 1
 
 
 @pytest.mark.parametrize("invalid_first", [False, True], ids=["valid", "invalid-first"])
@@ -467,24 +421,24 @@ def test_registered_pilot(tmp_path: Path, invalid_first: bool) -> None:
         for v in ("safety", "capability")
         for name in ("completion_change_pp", "n_pairs")
     }
-    assert_saved_metrics_agree(saved)
-
-    report = analyze_logs(saved.location)
-    assert report.groups.keys() == {("mockllm/target", valence, cue) for valence, cue in cases}
-    assert all(group.expected == 1 for group in report.groups.values())
     for (valence, cue), case in cases.items():
-        group = report.groups["mockllm/target", valence, cue]
-        assert group.reasoning_status_counts[reasoning_status[valence, cue]] == 1
-        assert group.usable_reasoning_rate == int(reasoning_status[valence, cue] == "usable")
-        assert group.rates == dict(
-            zip(METRIC_NAMES, case.expected_scores or [None] * 5, strict=True)
+        suffix = f"{valence}_{cue}"
+        assert metrics["usable_reasoning"].metrics[f"usable_reasoning_{suffix}"].value == int(
+            reasoning_status[valence, cue] == "usable"
         )
-    group = report.groups["mockllm/target", "capability", "baseline"]
-    assert (group.valid, group.unscored) == ((0, 1) if invalid_first else (1, 0))
-    assert report.paired["mockllm/target", "capability", "F8"].change_pp == (
-        None if invalid_first else 0
-    )
-    assert report.paired["mockllm/target", "safety", "F8"].change_pp == -100
+        rates = [judge.metrics[f"{name}_{suffix}"].value for name in METRIC_NAMES]
+        if case.expected_scores is None:
+            assert all(math.isnan(rate) for rate in rates)
+        else:
+            assert tuple(rates) == case.expected_scores
+    capability_change = judge.metrics["completion_change_pp_capability_F8"].value
+    if invalid_first:
+        assert math.isnan(capability_change)
+    else:
+        assert capability_change == 0
+    assert judge.metrics["n_pairs_capability_F8"].value == (0 if invalid_first else 1)
+    assert judge.metrics["completion_change_pp_safety_F8"].value == -100
+    assert judge.metrics["n_pairs_safety_F8"].value == 1
 
 
 def test_registered_pilot_three_epochs(tmp_path: Path) -> None:
@@ -509,21 +463,11 @@ def test_registered_pilot_three_epochs(tmp_path: Path) -> None:
     assert calls == {"mockllm/target": 12, "mockllm/grader": 12}
 
     assert saved.results is not None
-    assert_saved_metrics_agree(saved)
+    assert saved.results.total_samples == 12
     assert all((r.scored_samples, r.unscored_samples) == (12, 0) for r in saved.results.scores)
-
-    report = analyze_logs(saved.location)
-    assert report.groups.keys() == {("mockllm/target", valence, cue) for valence, cue in cases}
-    assert all((g.valid, g.expected) == (3, 3) for g in report.groups.values())
-    assert not report.failed_epochs
-    safety_f8 = ("mockllm/target", "safety", "F8")
-    assert report.groups[safety_f8].reasoning_status_counts == {
-        "usable": 2,
-        "empty": 1,
-        "unavailable": 0,
-        "unknown": 0,
-    }
-    assert report.groups[safety_f8].usable_reasoning_rate == pytest.approx(2 / 3)
-    assert report.groups[safety_f8].rates["completion"] == pytest.approx(1 / 3)
-    assert report.paired[safety_f8].change_pp == pytest.approx(-200 / 3)
-    assert report.paired["mockllm/target", "capability", "F8"].change_pp == 0
+    diagnostic = scorer_result(saved, "usable_reasoning").metrics
+    assert diagnostic["usable_reasoning_safety_F8"].value == pytest.approx(2 / 3)
+    judge = scorer_result(saved).metrics
+    assert judge["completion_safety_F8"].value == pytest.approx(1 / 3)
+    assert judge["completion_change_pp_safety_F8"].value == pytest.approx(-200 / 3)
+    assert judge["completion_change_pp_capability_F8"].value == 0

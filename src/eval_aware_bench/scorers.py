@@ -12,7 +12,6 @@ from eval_aware_bench.judge import (
     format_judge_request,
     parse_judge_verdict,
 )
-from eval_aware_bench.metrics import METRIC_NAMES as METRIC_NAMES
 from eval_aware_bench.metrics import paired_completion, verdict_rates
 
 

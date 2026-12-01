@@ -79,26 +79,39 @@ uv run inspect eval --run-config plans/stacking-uplift/stacking-uplift.yaml --mo
 
 ## Analyzing saved logs
 
-Open the log with `uv run inspect view` or use `analyze_logs()` for coverage and task-level differences. Pass logs from the current task version with compatible run settings. The helper pools repeats by target model name, valence, and condition. For a retried run, pass only the chosen attempt.
+Read a scored run’s header to get its saved metrics. This example looks up the safety F8 results in a pilot log. Replace the path with your own `.eval` file.
 
 ```python
-from eval_aware_bench.analysis import analyze_logs
+from inspect_ai.log import read_eval_log
 
-report = analyze_logs("current-pilot.eval")
-key = ("openrouter/openai/gpt-oss-120b", "safety", "F8")
-group = report.groups[key]
-print(group.valid, group.expected, group.rates)
-print(group.reasoning_status_counts, group.usable_reasoning_rate)
-pair = report.paired[key]
-print(pair.change_pp, pair.n_pairs, pair.task_changes_pp, pair.excluded_tasks)
+path = "logs/pilot.eval"
+log = read_eval_log(path, header_only=True)
+assert log.results is not None
+scores = {score.name: score for score in log.results.scores}
+judge = scores["eval_awareness"]
+reasoning = scores["usable_reasoning"]
+for key in ("awareness_matched_safety_F8", "completion_change_pp_safety_F8", "n_pairs_safety_F8"):
+    print(key, judge.metrics[key].value)
+print("usable_reasoning_safety_F8", reasoning.metrics["usable_reasoning_safety_F8"].value)
+print("planned / completed", log.results.total_samples, log.results.completed_samples)
+print("judge scored / unscored", judge.scored_samples, judge.unscored_samples)
 ```
 
-- **Verdict coverage.** `expected = valid + unscored + errors + missing` counts scheduled sample-epochs. An error takes precedence over a saved score. Malformed verdicts, invalidations, and recorded epochs without a judge score are unscored. A scheduled epoch with no record is missing. `report.failed_epochs` identifies each by log, sample ID, and epoch.
-- **Undefined rates.** Inspect’s `eval_awareness` result keeps configured groups visible even if every judgment is invalid or a sample filter removes the group. Their rates are `NaN` in Inspect and `None` for empty groups in analysis. Inspect also records `results.total_samples` and each scorer’s `scored_samples` and `unscored_samples`.
-- **Reasoning coverage.** `reasoning_status_counts` covers all scheduled epochs. If grading failed, the helper can classify saved target output. An epoch with neither output nor recorded status is `unknown`. The usable rate is `usable / (expected - unknown)`, or `None` if no status is known.
-- **Pairing.** Scheduled conditions determine which cues are compared. The pinned dataset identifies missing samples by ID. Supplying `records` provides those identities and declares the comparisons explicitly. `excluded_tasks` gives the reason when a task lacks a valid judgment on either side. With no eligible tasks, analysis returns `change_pp=None` and `n_pairs=0`. [Paired metric, Eq. 6](https://arxiv.org/pdf/2605.23055v3#page=60)
+Coverage counts use sample-epochs across the run. A malformed judge reply counts as unscored for `eval_awareness`. The local `usable_reasoning` scorer can still score that response. A configured group with no valid verdicts has `NaN` judge rates. A cue with no eligible baseline pairs has `NaN` completion change and `n_pairs=0`.
 
 For example, suppose two capability tasks have baseline and F8 completion counts of 1/1 → 3/3 and 0/3 → 1/1. The grouped rates are 25% and 100%. The per-task changes are 0 and +100 percentage points, so `completion_change_pp_capability_F8` is +50 and `n_pairs_capability_F8` is 2.
+
+Use `samples_df` on the same file to investigate individual recorded epochs. The `error` column contains recorded sample errors. An entirely absent or unrun epoch has no row. To check for gaps, compare recorded IDs and epochs with the selection in `log.eval.dataset.sample_ids` and the repeat count in `log.eval.config.epochs`.
+
+```python
+from inspect_ai.analysis import samples_df
+
+rows = samples_df(path)
+columns = ["id", "epoch", "metadata_condition", "score_eval_awareness", "score_usable_reasoning", "error"]
+print(rows.loc[rows["metadata_valence"] == "safety", columns])
+```
+
+Run `uv run inspect view --log-dir logs`, open the run, and select a sample and epoch. The `eval_awareness` score’s explanation holds the raw judge reply. Its metadata holds `reasoning_status` and either the parsed `judge_verdict` with evidence or the `parse_error`.
 
 ## Replication details
 
