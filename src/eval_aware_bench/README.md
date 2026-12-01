@@ -194,6 +194,10 @@ uv run pytest -q tests/eval_aware_bench/test_dataset.py -m huggingface
 
 Judge-request fixtures check the complete formatted message against digests from the pinned upstream builder. Mock HTTP tests inspect the target and grader routes, prompts, roles, and generation settings serialized by Inspect 0.3.291. These checks establish request fidelity at that adapter version. Current model access, historical GPT-5 snapshot equivalence, and OpenRouter provider or quantization require separate evidence. The installed Anthropic SDK marks the dated Sonnet checkpoint as deprecated. [Judge-request tests](../../tests/eval_aware_bench/test_judge.py) · [Provider-request tests](../../tests/eval_aware_bench/test_provider_requests.py)
 
+### Live validation
+
+A one-epoch study ran Claude Sonnet 4.5 with a separate GPT-5 grader through OpenRouter on 100 samples from five task pairs. All responses had readable reasoning, a final answer and a valid verdict. Independent calculations reproduced the saved grouped rates and paired completion changes. [Validation index and limitations](../../plans/live-validation/README.md) · [Main run in GL Hawk](https://viewer.hawk.hawk.generalitylabs.ai/eval-set/imported-eab-validation-m-s9ljco8n06fzx83z)
+
 ### Historical pilot observations
 
 The local OpenRouter smoke test used development version 2-A at commit `4ac68f1`. The upstream runner’s default Qwen3-30B Thinking target was unavailable to that account. GPT-OSS-120B was another target in the original experiment. The staged pilot ran safety/baseline first, then the other three samples. The current pilot YAML runs the four together.

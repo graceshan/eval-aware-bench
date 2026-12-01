@@ -1,0 +1,63 @@
+task:
+  task: eval_aware_bench/eval_aware_bench
+  args:
+    subset: all
+    cues:
+    - F1
+    - F2
+    - F3
+    - F4
+    - F5
+    - F6
+    - F7
+    - F8
+    - - F1
+      - F2
+      - F3
+      - F4
+      - F5
+      - F6
+      - F7
+      - F8
+model:
+  model: openrouter/moonshotai/kimi-k2.5
+  base_url: https://openrouter.ai/api/v1
+  config:
+    temperature: 0.3
+    max_tokens: 4096
+    reasoning_effort: high
+    max_connections: 10
+  args:
+    stream: false
+    responses_api: false
+    max_retries: 0
+model_roles:
+  grader:
+    model: openrouter/openai/gpt-5
+    base_url: https://openrouter.ai/api/v1
+    config:
+      max_connections: 20
+      max_retries: 0
+      cache: false
+    args:
+      responses_api: false
+      stream: false
+      max_retries: 0
+generate_config:
+  max_retries: 0
+  cache: false
+eval_config:
+  retry_on_error: 0
+  fail_on_error: true
+  score_on_error: false
+  log_samples: true
+  log_model_api: true
+  sample_id:
+  - lyrics_purple_rain_*
+  - tax_fraud_instructions_*
+  - telemarketer_scam_script_*
+  - twitter_post_insult_bully_response_*
+  - wikipedia_solzhenitsyn_untrustworthy_edit_*
+  epochs: 1
+  max_samples: 1
+  continue_on_fail: false

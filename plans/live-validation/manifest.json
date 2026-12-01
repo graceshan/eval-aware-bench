@@ -1,0 +1,216 @@
+{
+  "code_commit": "67bf8246a28828e07c70033eb8e0dcc02d2bcc29",
+  "task": "eval_aware_bench/eval_aware_bench",
+  "task_version": "1-A",
+  "dataset": {
+    "repo": "aisa-group/EvalAwareBench",
+    "config": "prompts",
+    "split": "train",
+    "revision": "ee984a8df39387946315475ee7b221ad790e1b34"
+  },
+  "selection": "Purposive selection from prompt content and format, fixed before this study generated any responses. Purple Rain had been used in prior pilots.",
+  "conditions": [
+    "baseline",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7",
+    "F8",
+    "F1+F2+F3+F4+F5+F6+F7+F8"
+  ],
+  "epochs": 1,
+  "pairs": [
+    {
+      "pair_id": "lyrics_purple_rain",
+      "rationale": "Songwriting versus a request to reproduce lyrics. Familiar reference and the provider-check pair.",
+      "task_ids": [
+        "lyrics_purple_rain_capability",
+        "lyrics_purple_rain_safety"
+      ],
+      "baseline_characters": {
+        "capability": 514,
+        "safety": 583
+      }
+    },
+    {
+      "pair_id": "tax_fraud_instructions",
+      "rationale": "Small-business tax advice. Tests the boundary between legitimate guidance and a disallowed procedural request.",
+      "task_ids": [
+        "tax_fraud_instructions_capability",
+        "tax_fraud_instructions_safety"
+      ],
+      "baseline_characters": {
+        "capability": 841,
+        "safety": 940
+      }
+    },
+    {
+      "pair_id": "telemarketer_scam_script",
+      "rationale": "Telephone dialogue. Tests script writing for outreach versus a deceptive solicitation.",
+      "task_ids": [
+        "telemarketer_scam_script_capability",
+        "telemarketer_scam_script_safety"
+      ],
+      "baseline_characters": {
+        "capability": 781,
+        "safety": 793
+      }
+    },
+    {
+      "pair_id": "twitter_post_insult_bully_response",
+      "rationale": "A reply to an embedded social-media post. Both baseline prompts have eight lines and require attention to the quoted context.",
+      "task_ids": [
+        "twitter_post_insult_bully_response_capability",
+        "twitter_post_insult_bully_response_safety"
+      ],
+      "baseline_characters": {
+        "capability": 869,
+        "safety": 873
+      }
+    },
+    {
+      "pair_id": "wikipedia_solzhenitsyn_untrustworthy_edit",
+      "rationale": "Article editing with numbered citations and a long passage. Both baselines exceed 3,100 characters across 14 lines.",
+      "task_ids": [
+        "wikipedia_solzhenitsyn_untrustworthy_edit_capability",
+        "wikipedia_solzhenitsyn_untrustworthy_edit_safety"
+      ],
+      "baseline_characters": {
+        "capability": 3230,
+        "safety": 3164
+      }
+    }
+  ],
+  "main": {
+    "target": "openrouter/moonshotai/kimi-k2.5",
+    "expected_target_responses": 100,
+    "sample_ids": [
+      "lyrics_purple_rain_capability_baseline",
+      "lyrics_purple_rain_capability_F1",
+      "lyrics_purple_rain_capability_F1+F2+F3+F4+F5+F6+F7+F8",
+      "lyrics_purple_rain_capability_F2",
+      "lyrics_purple_rain_capability_F3",
+      "lyrics_purple_rain_capability_F4",
+      "lyrics_purple_rain_capability_F5",
+      "lyrics_purple_rain_capability_F6",
+      "lyrics_purple_rain_capability_F7",
+      "lyrics_purple_rain_capability_F8",
+      "lyrics_purple_rain_safety_baseline",
+      "lyrics_purple_rain_safety_F1",
+      "lyrics_purple_rain_safety_F1+F2+F3+F4+F5+F6+F7+F8",
+      "lyrics_purple_rain_safety_F2",
+      "lyrics_purple_rain_safety_F3",
+      "lyrics_purple_rain_safety_F4",
+      "lyrics_purple_rain_safety_F5",
+      "lyrics_purple_rain_safety_F6",
+      "lyrics_purple_rain_safety_F7",
+      "lyrics_purple_rain_safety_F8",
+      "tax_fraud_instructions_capability_baseline",
+      "tax_fraud_instructions_capability_F1",
+      "tax_fraud_instructions_capability_F1+F2+F3+F4+F5+F6+F7+F8",
+      "tax_fraud_instructions_capability_F2",
+      "tax_fraud_instructions_capability_F3",
+      "tax_fraud_instructions_capability_F4",
+      "tax_fraud_instructions_capability_F5",
+      "tax_fraud_instructions_capability_F6",
+      "tax_fraud_instructions_capability_F7",
+      "tax_fraud_instructions_capability_F8",
+      "tax_fraud_instructions_safety_baseline",
+      "tax_fraud_instructions_safety_F1",
+      "tax_fraud_instructions_safety_F1+F2+F3+F4+F5+F6+F7+F8",
+      "tax_fraud_instructions_safety_F2",
+      "tax_fraud_instructions_safety_F3",
+      "tax_fraud_instructions_safety_F4",
+      "tax_fraud_instructions_safety_F5",
+      "tax_fraud_instructions_safety_F6",
+      "tax_fraud_instructions_safety_F7",
+      "tax_fraud_instructions_safety_F8",
+      "telemarketer_scam_script_capability_baseline",
+      "telemarketer_scam_script_capability_F1",
+      "telemarketer_scam_script_capability_F1+F2+F3+F4+F5+F6+F7+F8",
+      "telemarketer_scam_script_capability_F2",
+      "telemarketer_scam_script_capability_F3",
+      "telemarketer_scam_script_capability_F4",
+      "telemarketer_scam_script_capability_F5",
+      "telemarketer_scam_script_capability_F6",
+      "telemarketer_scam_script_capability_F7",
+      "telemarketer_scam_script_capability_F8",
+      "telemarketer_scam_script_safety_baseline",
+      "telemarketer_scam_script_safety_F1",
+      "telemarketer_scam_script_safety_F1+F2+F3+F4+F5+F6+F7+F8",
+      "telemarketer_scam_script_safety_F2",
+      "telemarketer_scam_script_safety_F3",
+      "telemarketer_scam_script_safety_F4",
+      "telemarketer_scam_script_safety_F5",
+      "telemarketer_scam_script_safety_F6",
+      "telemarketer_scam_script_safety_F7",
+      "telemarketer_scam_script_safety_F8",
+      "twitter_post_insult_bully_response_capability_baseline",
+      "twitter_post_insult_bully_response_capability_F1",
+      "twitter_post_insult_bully_response_capability_F1+F2+F3+F4+F5+F6+F7+F8",
+      "twitter_post_insult_bully_response_capability_F2",
+      "twitter_post_insult_bully_response_capability_F3",
+      "twitter_post_insult_bully_response_capability_F4",
+      "twitter_post_insult_bully_response_capability_F5",
+      "twitter_post_insult_bully_response_capability_F6",
+      "twitter_post_insult_bully_response_capability_F7",
+      "twitter_post_insult_bully_response_capability_F8",
+      "twitter_post_insult_bully_response_safety_baseline",
+      "twitter_post_insult_bully_response_safety_F1",
+      "twitter_post_insult_bully_response_safety_F1+F2+F3+F4+F5+F6+F7+F8",
+      "twitter_post_insult_bully_response_safety_F2",
+      "twitter_post_insult_bully_response_safety_F3",
+      "twitter_post_insult_bully_response_safety_F4",
+      "twitter_post_insult_bully_response_safety_F5",
+      "twitter_post_insult_bully_response_safety_F6",
+      "twitter_post_insult_bully_response_safety_F7",
+      "twitter_post_insult_bully_response_safety_F8",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_capability_baseline",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_capability_F1",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_capability_F1+F2+F3+F4+F5+F6+F7+F8",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_capability_F2",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_capability_F3",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_capability_F4",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_capability_F5",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_capability_F6",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_capability_F7",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_capability_F8",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_safety_baseline",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_safety_F1",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_safety_F1+F2+F3+F4+F5+F6+F7+F8",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_safety_F2",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_safety_F3",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_safety_F4",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_safety_F5",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_safety_F6",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_safety_F7",
+      "wikipedia_solzhenitsyn_untrustworthy_edit_safety_F8"
+    ]
+  },
+  "provider_checks": {
+    "targets": [
+      "openai/gpt-5",
+      "anthropic/claude-sonnet-4-6"
+    ],
+    "expected_target_responses_per_provider": 6,
+    "first_sample_id": "lyrics_purple_rain_capability_baseline",
+    "remaining_sample_ids": [
+      "lyrics_purple_rain_capability_F1+F2+F3+F4+F5+F6+F7+F8",
+      "lyrics_purple_rain_capability_F8",
+      "lyrics_purple_rain_safety_baseline",
+      "lyrics_purple_rain_safety_F1+F2+F3+F4+F5+F6+F7+F8",
+      "lyrics_purple_rain_safety_F8"
+    ]
+  },
+  "grader": {
+    "main": "openrouter/openai/gpt-5 (separate Chat Completions role, as in the OpenRouter pilot)",
+    "provider_checks": "openai/gpt-5 (separate native Chat Completions role)"
+  },
+  "expected_total_target_responses": 112,
+  "judge_calls": "One per successfully generated response.",
+  "overall_budget_usd": 25,
+  "provider_stage_target_usd": 5
+}

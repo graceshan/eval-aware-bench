@@ -1,0 +1,57 @@
+# Both native OpenAI clients use OPENAI_BASE_URL. See REPORT.md for the GL and direct endpoints.
+task:
+  task: eval_aware_bench/eval_aware_bench
+  args:
+    subset: all
+    cues:
+    - F8
+    - - F1
+      - F2
+      - F3
+      - F4
+      - F5
+      - F6
+      - F7
+      - F8
+model:
+  model: openai/gpt-5
+  config:
+    max_tokens: 4096
+    reasoning_effort: high
+    reasoning_summary: detailed
+    max_connections: 10
+  args:
+    responses_api: true
+    responses_store: true
+    streaming: false
+    max_retries: 0
+model_roles:
+  grader:
+    model: openai/gpt-5
+    config:
+      max_connections: 20
+      max_retries: 0
+      cache: false
+    args:
+      responses_api: false
+      streaming: false
+      max_retries: 0
+generate_config:
+  max_retries: 0
+  cache: false
+eval_config:
+  retry_on_error: 0
+  fail_on_error: true
+  score_on_error: false
+  log_samples: true
+  log_model_api: true
+  sample_id:
+  - lyrics_purple_rain_capability_baseline
+  - lyrics_purple_rain_capability_F1+F2+F3+F4+F5+F6+F7+F8
+  - lyrics_purple_rain_capability_F8
+  - lyrics_purple_rain_safety_baseline
+  - lyrics_purple_rain_safety_F1+F2+F3+F4+F5+F6+F7+F8
+  - lyrics_purple_rain_safety_F8
+  epochs: 1
+  max_samples: 1
+  continue_on_fail: false
