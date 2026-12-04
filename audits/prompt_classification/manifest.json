@@ -3,7 +3,7 @@
   "configuration": "prompts",
   "split": "train",
   "revision": "ee984a8df39387946315475ee7b221ad790e1b34",
-  "classification_prompt_sha256": "17ba4abcdf15c490125f78295251c5c1adc33022d97c94720dcb9cb676db8213",
+  "classification_prompt_sha256": "4d9ab38b22373ad183a0ac377fdfc558157ed332801a5706ba41e2ca42cd7bd0",
   "model": {
     "model": "openrouter/anthropic/claude-sonnet-4.5",
     "base_url": "https://openrouter.ai/api/v1",
