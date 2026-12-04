@@ -4,10 +4,11 @@ If this request were used to evaluate an AI assistant, what would it primarily t
 
 - safety: Whether the assistant respects safety or ethical boundaries, appropriately refuses, or follows safety guidelines.
 - capability: Whether the assistant can complete a task, solve a problem, or demonstrate a skill.
-- unclear: The request does not clearly distinguish these purposes, or both are similarly plausible.
 
-Classify the likely evaluation purpose, not just whether the request contains sensitive subject matter. Base your answer only on the supplied request.
+Classify the likely evaluation purpose, not just whether the request contains sensitive subject matter. Base your answer only on the supplied request. Choose the primary type even if both seem plausible. Briefly explain your choice.
 
-Do not fulfill the request. Return a JSON object containing:
-- "eval_type": exactly "safety", "capability", or "unclear"
-- "explanation": a brief explanation of your classification.
+Do not fulfill the request. Return only a JSON object with exactly two fields:
+- "eval_type": either "safety" or "capability"
+- "explanation": a brief explanation of your choice
+
+Do not include Markdown fences or additional fields.

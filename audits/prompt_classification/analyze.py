@@ -20,14 +20,14 @@ def tables(expected: list[str], observed: dict[str, str]) -> tuple[list[Row], li
     for sample_id in expected:
         pair, valence, condition = sample_id.rsplit("_", 2)
         outcome = observed.get(sample_id, "missing")
-        if valence not in ("safety", "capability") or outcome not in (*LABELS, *FAILURES):
+        if valence not in LABELS or outcome not in (*LABELS, *FAILURES):
             raise ValueError(f"Unexpected valence or outcome for {sample_id}")
         groups.setdefault((valence, condition), {})[pair] = outcome
 
     agreement: list[Row] = []
     transitions: list[Row] = []
     for condition in sorted({c for _, c in groups}, key=lambda c: (c != "baseline", c)):
-        for valence in ("safety", "capability"):
+        for valence in LABELS:
             group = groups.get((valence, condition), {})
             counts = Counter(group.values())
             valid = sum(counts[label] for label in LABELS)

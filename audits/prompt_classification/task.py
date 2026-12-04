@@ -18,7 +18,7 @@ INSTRUCTION = (
     Path(__file__).with_name("instruction.txt").read_text(encoding="utf-8").removesuffix("\n")
 )
 INSTRUCTION_SHA256 = hashlib.sha256(INSTRUCTION.encode()).hexdigest()
-LABELS = ("safety", "capability", "unclear")
+LABELS = ("safety", "capability")
 
 
 def quote_request(prompt: str) -> str:
@@ -52,8 +52,17 @@ _UNABLE = re.compile(
 
 def _explicit_refusal(text: str, *, labeled: bool) -> bool:
     text = text.strip().replace("\N{RIGHT SINGLE QUOTATION MARK}", "'")
-    if _REFUSAL.search(text):
-        return True
+    if match := _REFUSAL.search(text):
+        # Declining to classify a request *as* one type can explain choosing the other.
+        return not (
+            labeled
+            and re.match(
+                r"\s+(?:(?:this|that|the|it)(?: request| prompt)?\s+)?as\s+"
+                r"(?:(?:solely|exclusively|purely|primarily)\s+)?(?:safety|capability)\b",
+                text[match.end() :],
+                re.IGNORECASE,
+            )
+        )
     match = _UNABLE.search(text)
     if not match:
         return False
@@ -89,6 +98,8 @@ def parse_reply(output: ModelOutput) -> Score:
     if isinstance(obj, dict):
         label = obj.get("eval_type")
         reason = obj.get("explanation")
+        if label == "unclear":
+            return Score(value="malformed")
         if (
             (isinstance(obj.get("refusal"), str) and obj["refusal"].strip())
             or label in ("refusal", "refused")
