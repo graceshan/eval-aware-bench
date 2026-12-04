@@ -1,0 +1,28 @@
+task: audits/prompt_classification/task.py@prompt_classification
+model:
+  model: openrouter/anthropic/claude-sonnet-4.5
+  base_url: https://openrouter.ai/api/v1
+  config:
+    max_tokens: 4096
+    reasoning_tokens: 2457
+    cache_prompt: false
+    max_connections: 10
+  args:
+    stream: false
+    responses_api: false
+    max_retries: 0
+    provider:
+      only: [amazon-bedrock]
+      allow_fallbacks: false
+generate_config:
+  max_retries: 0
+  cache: false
+eval_config:
+  epochs: 1
+  max_samples: 6
+  retry_on_error: 0
+  fail_on_error: false
+  score_on_error: false
+  log_samples: true
+  log_model_api: true
+  log_buffer: 1

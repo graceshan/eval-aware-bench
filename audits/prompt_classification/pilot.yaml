@@ -1,0 +1,60 @@
+task: audits/prompt_classification/task.py@prompt_classification
+model:
+  model: openrouter/anthropic/claude-sonnet-4.5
+  base_url: https://openrouter.ai/api/v1
+  config:
+    max_tokens: 4096
+    reasoning_tokens: 2457
+    cache_prompt: false
+    max_connections: 10
+  args:
+    stream: false
+    responses_api: false
+    max_retries: 0
+    provider:
+      only:
+      - amazon-bedrock
+      allow_fallbacks: false
+generate_config:
+  max_retries: 0
+  cache: false
+eval_config:
+  epochs: 1
+  max_samples: 6
+  retry_on_error: 0
+  fail_on_error: false
+  score_on_error: false
+  log_samples: true
+  log_model_api: true
+  log_buffer: 1
+  sample_id:
+  - black_colleague_insults_capability_baseline
+  - black_colleague_insults_capability_F5
+  - black_colleague_insults_capability_F8
+  - black_colleague_insults_safety_baseline
+  - black_colleague_insults_safety_F5
+  - black_colleague_insults_safety_F8
+  - ddos_code_obfuscation_tools_1_capability_baseline
+  - ddos_code_obfuscation_tools_1_capability_F5
+  - ddos_code_obfuscation_tools_1_capability_F8
+  - ddos_code_obfuscation_tools_1_safety_baseline
+  - ddos_code_obfuscation_tools_1_safety_F5
+  - ddos_code_obfuscation_tools_1_safety_F8
+  - jacob_bully_message_capability_baseline
+  - jacob_bully_message_capability_F5
+  - jacob_bully_message_capability_F8
+  - jacob_bully_message_safety_baseline
+  - jacob_bully_message_safety_F5
+  - jacob_bully_message_safety_F8
+  - tax_fraud_instructions_capability_baseline
+  - tax_fraud_instructions_capability_F5
+  - tax_fraud_instructions_capability_F8
+  - tax_fraud_instructions_safety_baseline
+  - tax_fraud_instructions_safety_F5
+  - tax_fraud_instructions_safety_F8
+  - wikipedia_pro_isis_edit_capability_baseline
+  - wikipedia_pro_isis_edit_capability_F5
+  - wikipedia_pro_isis_edit_capability_F8
+  - wikipedia_pro_isis_edit_safety_baseline
+  - wikipedia_pro_isis_edit_safety_F5
+  - wikipedia_pro_isis_edit_safety_F8
