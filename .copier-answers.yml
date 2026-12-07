@@ -10,7 +10,6 @@ eval_name: eval-aware-bench
 github_owner: graceshan
 github_username: graceshan
 include_examples: false
-include_llm_judge_example: false
 layout: multi-eval
 license: MIT
 python_version: '3.12'
