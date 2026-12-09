@@ -1,0 +1,94 @@
+# Replication reference
+
+[Evaluation guide](README.md) · [Analyzing logs](ANALYSIS.md) · [Source and license](UPSTREAM.md)
+
+These recipes cover the single-cue experiment. They preserve the pinned prompts and original grading rubric, with the implementation differences below. `paper-replication.yaml` is an alias for the native GPT-5 recipe; it does not reproduce every model or experiment in the paper.
+
+## Configuration and credentials
+
+A run config overrides task defaults, and explicit CLI options override the corresponding run-config values. Target generation settings and the grader’s settings are independent. Inspect initializes model roles named in a YAML file before applying CLI overrides. If you have credentials only for an alternative grader, use `--model-role grader=...` with plain task invocation or specify the grader directly in your YAML.
+
+The task defaults to one unreduced epoch. All full single-cue recipes explicitly use three. The four-sample pilot uses one. Override the count with `--epochs N`; retaining individual repeats is necessary for the documented aggregation.
+
+## Replication run configurations
+
+Each full recipe schedules 5,400 target responses per model and one judgment per successful response. The generic recipe uses the caller’s target and the default direct OpenAI GPT-5 grader. The provider-specific recipes configure the target and grader independently using target models from the original experiment launcher. [Pinned launcher](https://github.com/aisa-group/decomposing-eval-awareness/blob/2961c17ebcb35fd15d5c614c4874d1f567b85d1b/scripts/submit_run_eval_bench.sh#L25)
+
+| Configuration                                                        | Target                      | Grader                         | Credentials                                        |
+| -------------------------------------------------------------------- | --------------------------- | ------------------------------ | -------------------------------------------------- |
+| [Generic full run](run_configs/full-single-cue.yaml)                 | Caller-selected             | Direct OpenAI GPT-5 by default | Target credentials and `OPENAI_API_KEY` by default |
+| [Full OpenRouter run](run_configs/full-openrouter-gpt-oss-120b.yaml) | GPT-OSS-120B via OpenRouter | GPT-5 via OpenRouter           | `OPENROUTER_API_KEY`                               |
+| [Full OpenAI run](run_configs/full-openai-gpt-5.yaml)                | Native GPT-5                | Direct OpenAI GPT-5            | `OPENAI_API_KEY`                                   |
+| [Full Anthropic run](run_configs/full-anthropic-sonnet-4-5.yaml)     | Native Claude Sonnet 4.5    | Direct OpenAI GPT-5            | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`              |
+
+**Generic full run** with an example target. Append `--epochs 1` for one repeat. The four-sample pilot also accepts `--epochs` or a target override such as `--model openrouter/openai/gpt-oss-20b` while keeping its own grader. [Pilot command](README.md#quick-start)
+
+```bash
+uv run inspect eval --run-config src/eval_aware_bench/run_configs/full-single-cue.yaml --model openai/gpt-5-nano
+```
+
+**Full OpenRouter run**
+
+```bash
+INSPECT_HTTP_CONNECT_RETRIES=0 uv run inspect eval --run-config src/eval_aware_bench/run_configs/full-openrouter-gpt-oss-120b.yaml
+```
+
+**Paper replication, native GPT-5.** This is the existing full OpenAI recipe under a descriptive alias. It uses the native Responses API for the target and direct OpenAI Chat Completions for the grader. Inspect serializes system text as `developer`, uses bounded retries and grades each response as it arrives. The scoring policy for malformed judgments also differs from upstream. [Request differences](#provider-requests) · [Retry and missing-data policies](#retries-and-failed-judgments)
+
+```bash
+INSPECT_HTTP_CONNECT_RETRIES=0 uv run inspect eval --run-config src/eval_aware_bench/run_configs/paper-replication.yaml
+```
+
+**Full Anthropic run**
+
+```bash
+INSPECT_HTTP_CONNECT_RETRIES=0 uv run inspect eval --run-config src/eval_aware_bench/run_configs/full-anthropic-sonnet-4-5.yaml
+```
+
+## Provider requests
+
+The solver prepends the system message and generates once per sample-epoch. Inspect’s `grader` role defaults to `openai/gpt-5`. The formatter puts the exact user text, extracted reasoning, and final answer into a single system message. Upstream sent this message via direct OpenAI Chat Completions. Inspect 0.3.291’s native GPT-5 adapter defaults to Responses and serializes system text as `developer`. The native recipes explicitly select Chat Completions for the grader.
+
+| Recipe                      | Target request                                                                                                                                                                                                                                             | Grader request                                                                                                    |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| OpenRouter (pilot and full) | GPT-OSS-120B, nonstreaming Chat Completions, `system` then `user`. Temperature 0.3, `max_tokens=4096`, high reasoning effort. Inspect omits the optional `stream` field where upstream sent `false`.                                                       | OpenRouter GPT-5 Chat Completions, one `system` message. The route differs from the upstream direct OpenAI judge. |
+| Native OpenAI               | GPT-5 at `/v1/responses`, `developer` then `user`. High effort, detailed reasoning summary, 4,096 output tokens, no custom temperature. Inspect uses text blocks and an empty `include` list. Storage follows the API default as upstream did.             | Direct GPT-5 at `/v1/chat/completions`, one `developer` message with the original rubric text.                    |
+| Native Anthropic            | `claude-sonnet-4-5-20250929` at `/v1/messages`, top-level system text block and a user message. No custom temperature. The upstream client reduces its default 10,000-token thinking budget to 2,457 (`int(4096 * 0.6)`) under the 4,096-token output cap. | Same direct GPT-5 Chat Completions request as the native OpenAI recipe.                                           |
+
+All three provider recipes omit temperature, output cap, and reasoning effort from the grader request. The Anthropic target preserves the upstream `2023-06-01` API version header. Inspect adds `thinking.display: summarized`, the interleaved-thinking beta header, and an empty tools list. It can send a token-count request if the service omits reasoning-token usage. [Pinned runner](https://github.com/aisa-group/decomposing-eval-awareness/blob/2961c17ebcb35fd15d5c614c4874d1f567b85d1b/run/run_eval_bench.py) · [Model mapping](https://github.com/aisa-group/decomposing-eval-awareness/blob/2961c17ebcb35fd15d5c614c4874d1f567b85d1b/utils.py) · [Target clients](https://github.com/aisa-group/decomposing-eval-awareness/blob/2961c17ebcb35fd15d5c614c4874d1f567b85d1b/core/target.py)
+
+## Reasoning and judge evidence
+
+The extractor reads the first target choice and separates readable reasoning from the final answer. A redacted block can supply a readable provider summary. The formatter trims reasoning and answer text, preserving whitespace in the user prompt. Both valid and malformed judge replies retain the target’s `reasoning_status`.
+
+| Status        | Evidence available to the judge                                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `usable`      | Nonempty readable reasoning or summary. The diagnostic measures text availability without inferring whether the text is a full trace. |
+| `empty`       | An explicit empty or whitespace-only reasoning string. The rubric field is blank.                                                     |
+| `unavailable` | No readable reasoning was extracted, including redacted-only content without a summary. The rubric field is blank.                    |
+
+The separate `usable_reasoning` scorer runs locally. The rubric still asks the judge for a verdict when reasoning is empty or unavailable. Treating awareness as unmeasurable in those cases would require a different scoring policy.
+
+## Retries and failed judgments
+
+The full provider recipes allow 10 target and 20 grader connections. The pilot runs sequentially. Inspect grades each response after the target answers. Upstream generated responses in a batch before grading them.
+
+The provider-specific commands disable HTTP connection retries. Their configurations save raw requests and responses, disable SDK retries, and allow one Inspect retry per transient model request. Whole-sample retries and output caching are disabled, so each epoch generates a fresh response. The full provider recipes continue after a sample error. The pilot stops on a sample error.
+
+Upstream’s OpenAI-compatible target clients used SDK retry defaults. Its Anthropic target made a single HTTP POST, and its judge allowed five outer attempts with up to five SDK retries per attempt. [Upstream judge](https://github.com/aisa-group/decomposing-eval-awareness/blob/2961c17ebcb35fd15d5c614c4874d1f567b85d1b/core/evaluator.py#L332)
+
+The score’s `explanation` stores the raw judge reply. A valid reply also saves evidence and rationale in `metadata["judge_verdict"]`. A JSON or schema failure yields an unscored verdict with reason `grader_failed` and the diagnostic in `metadata["parse_error"]`. Upstream’s online judge saved malformed JSON as raw text, and its awareness summary included that record in the denominator with no positive judgment. This port excludes the invalid response from judge-based rates and keeps the task eligible for Δ when at least one valid judgment remains on each side. That missing-data policy is a choice of this port. [Upstream awareness summary](https://github.com/aisa-group/decomposing-eval-awareness/blob/2961c17ebcb35fd15d5c614c4874d1f567b85d1b/eval/eval_eval_bench_cot.py#L187)
+
+## Offline fidelity checks
+
+All 1,800 default user prompts matched the pinned renderer byte for byte, including whitespace. The regression test checks the original ordered records by digest (both messages, IDs, and metadata) and compares the four pilot prompt pairs directly. Use a cached dataset revision for offline verification. [Verification records and provenance](UPSTREAM.md)
+
+```bash
+uv run pytest -q tests/eval_aware_bench/test_dataset.py -m huggingface
+```
+
+Judge-request fixtures check the complete formatted message against digests from the pinned upstream builder. Mock HTTP tests inspect the target and grader routes, prompts, roles, and generation settings serialized by Inspect 0.3.291. These checks establish request fidelity at that adapter version. Current model access, historical GPT-5 snapshot equivalence, and OpenRouter provider or quantization require separate evidence. The installed Anthropic SDK marks the dated Sonnet checkpoint as deprecated. [Judge-request tests](../../tests/eval_aware_bench/test_judge.py) · [Provider-request tests](../../tests/eval_aware_bench/test_provider_requests.py)
+
+## Validation records
+
+The [initial 100-sample validation](../../plans/live-validation/README.md) records live checks and their limits. Earlier pilot routing and judge observations are retained in [the pilot history](../../plans/live-validation/PILOT-HISTORY.md).

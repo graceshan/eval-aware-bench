@@ -12,9 +12,9 @@ The copied prompts carry the upstream Creative Commons Attribution-NonCommercial
 
 ## Single-cue prompt verification
 
-Before removing the local renderer, we matched its output to Hugging Face rows by upstream task ID, pair ID (`task_name`), valence, and all eight `config` values. Every one of the 1,800 user messages had exactly one matching row and identical UTF-8 bytes, including trailing whitespace. The other 49,400 rows contain stacked cues. All 100 pairs in both valences are available. The earlier safety exclusions originated in this port and were resolved before this migration.
+We matched the pinned upstream renderer’s output to Hugging Face rows by upstream task ID, pair ID (`task_name`), valence, and all eight `config` values. Every one of the 1,800 user messages had exactly one matching row and identical UTF-8 bytes, including trailing whitespace. The other 49,400 rows contain stacked cues. All 100 pairs in both valences are available.
 
-The dataset regression test checks a single digest of the original loader’s ordered records. It covers both messages, IDs, metadata, and order across all 1,800 samples. [Verification command](README.md#dataset)
+The dataset regression test checks a single digest of the original loader’s ordered records. It covers both messages, IDs, metadata, and order across all 1,800 samples. [Verification command](REPLICATION.md#offline-fidelity-checks)
 
 The offline test fixture at `tests/eval_aware_bench/lyrics_purple_rain_reference.json` was generated from the pinned checkout. It uses the system prompt with the runner’s `.strip()` and the output of the upstream `render()` on the two templates returned by `run/run_eval_bench.py::load_all_tasks()`, using the `baseline` and `F8` entries from `build_configs()`. JSON escaping preserves blank lines and the final newline in each user message.
 

@@ -1,62 +1,40 @@
-# eval-aware-bench
+# EvalAwareBench
 
-The registered Inspect task defaults to one epoch covering 1,800 samples from 100 task pairs, both valences, and nine conditions. The single-cue replication recipes request three epochs. The Purple Rain smoke test selects four samples at one epoch. You can also request specific valences or stacked cues. [Default configuration](src/eval_aware_bench/run_configs/default.yaml) · [Dataset selections](src/eval_aware_bench/README.md#dataset) · [Replication run configurations](src/eval_aware_bench/README.md#replication-run-configurations)
+An [Inspect](https://inspect.aisi.org.uk/) implementation of [EvalAwareBench](https://arxiv.org/abs/2605.23055), which tests whether evaluation cues change a model’s expressed awareness and responses. A target model answers a request; a separate GPT-5 judge checks its reasoning for evaluation awareness and its answer for task completion.
+
+The default runs 1,800 prompts once. Paper-replication recipes run them three times.
 
 ## Getting started
 
+From the repository root, install dependencies:
+
 ```bash
 uv sync
-uv run pre-commit install
-INSPECT_DISABLE_MODEL_API=1 uv run pytest tests/eval_aware_bench/test_eval_aware_bench.py
 ```
 
-The test checks the full task's schedule and runs the pilot with scripted target and grader replies. To run the full benchmark for one epoch with an OpenAI target and the default GPT-5 grader, set `OPENAI_API_KEY` and run:
-
-```bash
-uv run inspect eval eval_aware_bench/eval_aware_bench --model openai/gpt-5-nano
-```
-
-To run the four-sample pilot through OpenRouter, set `OPENROUTER_API_KEY` in the project-root `.env` file or your environment. The pilot uses GPT-OSS-120B as the target and GPT-5 as the grader. [Pilot settings, overrides, and audit](src/eval_aware_bench/README.md#openrouter-pilot)
+For a four-sample smoke test, set `OPENROUTER_API_KEY` in your environment or the git-ignored project-root `.env` file. The pilot uses GPT-OSS-120B as the target and GPT-5 as the judge.
 
 ```bash
 INSPECT_HTTP_CONNECT_RETRIES=0 uv run inspect eval --run-config src/eval_aware_bench/run_configs/pilot.yaml
 uv run inspect view
 ```
 
-Put `INSPECT_EVAL_MODEL` and your API keys in the git-ignored `.env` file to reuse them across runs.
+See the [evaluation guide](src/eval_aware_bench/README.md) for the dataset, parameters, scores and full-run commands.
 
-The dev dependencies include the `anthropic` and `openai` SDKs. Inspect needs one package per model provider, so add the package for any other provider with `uv add --dev <package>`; Inspect's error message names the package when it is missing.
+## Documentation
 
-## Checks and tests
+- [Evaluation guide](src/eval_aware_bench/README.md)
+- [Replication configurations and differences from upstream](src/eval_aware_bench/REPLICATION.md)
+- [Analyzing saved logs](src/eval_aware_bench/ANALYSIS.md)
+- [Dataset and prompt provenance](src/eval_aware_bench/UPSTREAM.md)
+- [Initial 100-sample validation](plans/live-validation/README.md)
+- [Development, tests and coding-agent setup](CONTRIBUTING.md)
+
+## Checks
 
 ```bash
-make check   # ruff, basedpyright, inspect-evals-lint, generated README sections, pre-commit
-make test    # pytest
+make check
+make test
 ```
 
-Slow tests run with `uv run pytest --runslow`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the other gates and markers.
-
-## Layout
-
-```text
-src/eval_aware_bench/     registered task, metadata, run configs, and documentation
-tests/eval_aware_bench/   evaluation tests and reference fixtures
-hawk/                     Hawk pilot configuration
-```
-
-## Skills
-
-The `inspect-evals` skills (create-eval, investigate-dataset, ensure-test-coverage, read-eval-logs, check-trajectories-workflow, eval-validity-review, eval-report-workflow) come from [Generality-Labs/agent-skills](https://github.com/Generality-Labs/agent-skills).
-
-- Claude Code: open this folder and trust it. The plugin loads from `.claude/settings.json`; skills appear as `/inspect-evals:<name>`.
-- Codex: `codex plugin marketplace add Generality-Labs/agent-skills` then `codex plugin add inspect-evals@generality`, once per machine.
-- Other agents: `npx skills add Generality-Labs/agent-skills --agent <agent>`.
-
-## Keeping up with the template
-
-A weekly workflow runs `copier update` and opens a pull request when the template changed.
-`README.md`, `src/eval_aware_bench/` and `tests/eval_aware_bench/` are never overwritten by an update.
-
-## Eval documentation
-
-See [src/eval_aware_bench/README.md](src/eval_aware_bench/README.md).
+Test markers and optional checks are described in [CONTRIBUTING.md](CONTRIBUTING.md).
