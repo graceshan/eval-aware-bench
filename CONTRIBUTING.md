@@ -39,3 +39,19 @@ Tests marked `huggingface` run when `HF_TOKEN` is unset, and the test summary th
 ## Submitting to the inspect_evals register
 
 Evals hosted in their own repo are listed in inspect_evals through a metadata entry. Read [register/README.md](https://github.com/UKGovernmentBEIS/inspect_evals/blob/main/register/README.md) and open a [Register Eval Submission](https://github.com/UKGovernmentBEIS/inspect_evals/issues/new?template=register-submission.yml) issue when the eval is ready.
+
+## Development setup
+
+Run `uv sync` and `uv run pre-commit install` from the repository root. The dev dependencies include the OpenAI and Anthropic SDKs. If another provider needs an additional package, Inspect’s error message identifies it; add it with `uv add --dev <package>`.
+
+## Skills
+
+The `inspect-evals` skills (create-eval, investigate-dataset, ensure-test-coverage, read-eval-logs, check-trajectories-workflow, eval-validity-review, eval-report-workflow) come from [Generality-Labs/agent-skills](https://github.com/Generality-Labs/agent-skills).
+
+- Claude Code: open this folder and trust it. The plugin loads from `.claude/settings.json`; skills appear as `/inspect-evals:<name>`.
+- Codex: `codex plugin marketplace add Generality-Labs/agent-skills` then `codex plugin add inspect-evals@generality`, once per machine.
+- Other agents: `npx skills add Generality-Labs/agent-skills --agent <agent>`.
+
+## Keeping up with the template
+
+A weekly workflow runs `copier update` and opens a pull request when the template changed. `README.md`, `src/eval_aware_bench/` and `tests/eval_aware_bench/` are never overwritten by an update.

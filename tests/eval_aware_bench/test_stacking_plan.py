@@ -55,7 +55,7 @@ def test_generated_stacking_config(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     path = tmp_path / "stacking-uplift.yaml"
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
     assert set(config) == {"task", "eval_config"}
-    assert set(config["eval_config"]) == {"sample_id"}
+    assert config["eval_config"]["epochs"] == 3
     log = run_config(path, ["--model", "mockllm/model"], tmp_path, monkeypatch, run_samples=False)
     assert log.eval.task_registry_name == "eval_aware_bench/eval_aware_bench"
     assert log.eval.config.epochs == 3

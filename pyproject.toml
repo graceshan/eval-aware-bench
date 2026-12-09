@@ -15,6 +15,7 @@ dependencies = [
     "inspect_ai>=0.3.264", # Preserve named metric results even when every verdict is unscored.
     "inspect-evals-utils[huggingface]==0.3.0",
     "pydantic>=2",
+    "pyyaml>=6",
 ]
 
 [project.urls]

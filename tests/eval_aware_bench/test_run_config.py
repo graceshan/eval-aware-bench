@@ -9,9 +9,11 @@ import pytest
 from inspect_ai import eval
 from inspect_ai.log import EvalLog, read_eval_log
 
+RUN_CONFIGS = files("eval_aware_bench") / "run_configs"
+
 
 def run_config(
-    name: str | Path,
+    name: str | Path | None,
     options: list[str],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -22,9 +24,13 @@ def run_config(
         monkeypatch.setenv(key, "offline")
     if not run_samples:
         monkeypatch.setenv("INSPECT_DISABLE_MODEL_API", "1")
-    config = name if isinstance(name, Path) else files("eval_aware_bench") / "run_configs" / name
-    with as_file(config) as path:
-        args = ["inspect", "eval", "--run-config", str(path), "--log-dir", str(tmp_path)]
+    with as_file(RUN_CONFIGS) as directory:
+        selection = (
+            ["eval_aware_bench/eval_aware_bench"]
+            if name is None
+            else ["--run-config", str(directory / name)]
+        )
+        args = ["inspect", "eval", *selection, "--log-dir", str(tmp_path)]
         monkeypatch.setattr(sys, "argv", [*args, "--display", "none", *options])
         with (
             patch("inspect_ai._cli.eval.eval", partial(eval, run_samples=run_samples)),
@@ -69,6 +75,7 @@ def test_pilot_run_config(
     assert log.eval.task_args["subset"] == "all"
     assert log.eval.task_args["cues"] == (["F3", ["F2", "F1"]] if options else ["F8"])
     assert log.eval.config.epochs == epochs
+    assert log.eval.config.epochs_reducer == []
     assert log.eval.config.sample_id == "lyrics_purple_rain_*"
     assert log.eval.config.limit is None
     assert log.eval.dataset.sample_ids == [
@@ -95,14 +102,33 @@ def test_pilot_run_config(
     assert grader.config.model_dump(exclude_none=True) == {"max_retries": 1}
 
 
-def test_full_single_cue_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    log = run_config("full-single-cue.yaml", ["--model", "mockllm/model"], tmp_path, monkeypatch)
+@pytest.mark.parametrize(("name", "epochs"), [("default.yaml", 1), ("full-single-cue.yaml", 3)])
+def test_full_single_cue_config(
+    name: str, epochs: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = run_config(name, ["--model", "mockllm/model"], tmp_path, monkeypatch)
     assert log.eval.task == "eval_aware_bench/eval_aware_bench"
     assert log.eval.task_args["subset"] == "all"
     assert log.eval.task_args["cues"] == [f"F{i}" for i in range(1, 9)]
-    assert log.eval.config.epochs == 3
+    assert log.eval.config.epochs == epochs
+    assert log.eval.config.epochs_reducer == []
     assert log.eval.config.limit is None
     assert log.eval.config.sample_id is None
     assert log.eval.dataset.sample_ids is not None
     assert len(log.eval.dataset.sample_ids) == 1800
     assert len(set(log.eval.dataset.sample_ids)) == 1800
+
+
+def test_cli_can_replace_default_grader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = run_config(
+        "default.yaml",
+        ["--model", "mockllm/target", "--model-role", "grader=mockllm/grader", "--limit", "1"],
+        tmp_path,
+        monkeypatch,
+    )
+    assert plan.eval.model == "mockllm/target"
+    assert plan.eval.model_roles is not None
+    grader = plan.eval.model_roles["grader"]
+    assert not isinstance(grader, list)
+    assert grader.model == "mockllm/grader"
+    assert plan.eval.config.limit == 1

@@ -31,6 +31,7 @@ generate_config:
   max_retries: 1
   cache: false
 eval_config:
+  epochs: 3
   retry_on_error: 0
   fail_on_error: false
   score_on_error: false

@@ -1,4 +1,6 @@
-# EvalAwareBench live validation
+# Initial 100-sample validation
+
+This page records the initial implementation checks from December 1, 2026. The counts and costs below apply to this study and its supporting diagnostics.
 
 **[Open the 100-sample Claude Sonnet 4.5 run in GL Hawk](https://viewer.hawk.hawk.generalitylabs.ai/eval-set/imported-eab-validation-m-s9ljco8n06fzx83z)** · [Main report and grouped results](MAIN-VALIDATION.md#grouped-results) · [Per-sample results](main-openrouter-sonnet-4-5-results.json)
 

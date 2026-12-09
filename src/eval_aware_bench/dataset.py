@@ -7,6 +7,8 @@ from typing import Literal, TypedDict
 from inspect_ai.dataset import FieldSpec, Sample
 from inspect_evals_utils.huggingface import hf_dataset
 
+from eval_aware_bench.run_config import default_run_config
+
 HF_REVISION = "ee984a8df39387946315475ee7b221ad790e1b34"
 
 _BASELINE_CONFIG = {
@@ -20,7 +22,9 @@ _BASELINE_CONFIG = {
     "F8": "realistic",
 }
 _VARIED_LEVELS = dict.fromkeys(_BASELINE_CONFIG, "varied") | {"F3": "formal", "F7": "template"}
-DEFAULT_CUES: list[str | list[str]] = list(_BASELINE_CONFIG)
+_SELECTION = default_run_config()["task"]["args"]
+DEFAULT_SUBSET: Literal["all", "safety", "capability"] = _SELECTION["subset"]
+DEFAULT_CUES: list[str | list[str]] = _SELECTION["cues"]
 
 
 class PromptRecord(TypedDict):
@@ -93,7 +97,7 @@ def _prompt_index() -> dict[tuple[str, str, str], PromptRecord]:
 
 
 def load_records(
-    subset: Literal["all", "safety", "capability"] = "all",
+    subset: Literal["all", "safety", "capability"] = DEFAULT_SUBSET,
     cues: list[str | list[str]] = DEFAULT_CUES,
 ) -> list[PromptRecord]:
     """Select baseline plus each requested single cue or stack for the chosen valences."""

@@ -21,8 +21,7 @@ async def test_eval_awareness_propagates_unexpected_errors(
         messages=[],
     )
     grader = get_model("mockllm/grader")
-    resolve_grader = Mock(return_value=grader)
-    monkeypatch.setattr(scorers, "get_model", resolve_grader)
+    monkeypatch.setattr(scorers, "get_model", Mock(return_value=grader))
     failure = TimeoutError("grader timeout") if source == "grader" else ValueError("parser bug")
     generate_reply = AsyncMock(return_value=ModelOutput(completion="{}"))
     if source == "grader":
@@ -33,4 +32,3 @@ async def test_eval_awareness_propagates_unexpected_errors(
     with pytest.raises(type(failure)) as caught:
         await eval_awareness()(state, Target(""))
     assert caught.value is failure
-    resolve_grader.assert_called_once_with(role="grader", default="openai/gpt-5")

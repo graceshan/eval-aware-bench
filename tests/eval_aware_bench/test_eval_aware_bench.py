@@ -103,7 +103,7 @@ def run_registered(
     selection: dict[str, Any],
     replies: Iterable[tuple[ResponseText, str]],
     sample_id: str | list[str],
-    epochs: int | None = None,
+    epochs: int,
 ) -> EvalLog:
     target_outputs, grader_outputs = [], []
     for response, raw_reply in replies:
@@ -145,6 +145,7 @@ def run_capability_baselines(tmp_path: Path, verdicts: list[str]) -> EvalLog:
         {"subset": "capability", "cues": []},
         ((response, raw) for raw in verdicts),
         ["lyrics_99_problems_capability_baseline", "lyrics_purple_rain_capability_baseline"],
+        epochs=3,
     )
 
 
@@ -201,6 +202,7 @@ def test_paired_change_weights_tasks_equally_with_partial_repeats(tmp_path: Path
         {"subset": "capability", "cues": ["F8"]},
         ((ResponseText(None, "Mock answer."), raw) for raw in replies),
         [f"{first}_*", f"{second}_*"],
+        epochs=3,
     )
     result = scorer_result(saved)
     assert (result.scored_samples, result.unscored_samples) == (8, 4)
@@ -297,7 +299,7 @@ def test_registered_default_dataset(tmp_path: Path) -> None:
         log_dir=str(tmp_path),
     )
     assert plan.eval.task_registry_name == REGISTERED_TASK
-    assert plan.eval.config.epochs == 3
+    assert plan.eval.config.epochs == 1
     assert plan.eval.config.epochs_reducer == []
     assert plan.eval.dataset.samples == 1800
     assert plan.eval.dataset.sample_ids == [r["id"] for r in load_records()]
@@ -355,7 +357,7 @@ def test_registered_pilot(tmp_path: Path, invalid_first: bool) -> None:
     }
     saved = run_pilot(tmp_path, (cases[r["valence"], r["condition"]] for r in records))
     assert saved.eval.task_registry_name == REGISTERED_TASK
-    assert saved.eval.task_version == "1-A"
+    assert saved.eval.task_version == "2-A"
     assert saved.eval.config.epochs == 1
     assert saved.eval.config.epochs_reducer == []
     assert [step.solver for step in saved.plan.steps] == ["system_message", "generate"]
