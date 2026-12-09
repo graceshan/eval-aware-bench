@@ -44,14 +44,14 @@ def write_plan(seed: int, output_dir: Path) -> None:
     if len(set(sample_ids)) != expected or len(sample_ids) != expected:
         raise ValueError(f"Expected {expected} distinct sample IDs for the selected design.")
 
+    epochs = 3
     config = {
         "task": {
             "task": "eval_aware_bench/eval_aware_bench",
             "args": {"subset": "all", "cues": cues},
         },
-        "eval_config": {"sample_id": sample_ids},
+        "eval_config": {"epochs": epochs, "sample_id": sample_ids},
     }
-    epochs = 3  # The registered task default; leave it overridable in Inspect.
     manifest = {
         "seed": seed,
         "hf_revision": HF_REVISION,

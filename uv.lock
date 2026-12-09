@@ -588,6 +588,7 @@ dependencies = [
     { name = "inspect-ai" },
     { name = "inspect-evals-utils", extra = ["huggingface"] },
     { name = "pydantic" },
+    { name = "pyyaml" },
 ]
 
 [package.dev-dependencies]
@@ -609,6 +610,7 @@ requires-dist = [
     { name = "inspect-ai", specifier = ">=0.3.264" },
     { name = "inspect-evals-utils", extras = ["huggingface"], specifier = "==0.3.0" },
     { name = "pydantic", specifier = ">=2" },
+    { name = "pyyaml", specifier = ">=6" },
 ]
 
 [package.metadata.requires-dev]

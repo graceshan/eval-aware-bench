@@ -1,6 +1,6 @@
 """Score target responses with the EvalAwareBench judge."""
 
-from inspect_ai.model import get_model
+from inspect_ai.model import ModelConfig, get_model, model_roles
 from inspect_ai.scorer import Score, Scorer, Target, grouped, mean, scorer
 from inspect_ai.solver import TaskState
 
@@ -13,6 +13,9 @@ from eval_aware_bench.judge import (
     parse_judge_verdict,
 )
 from eval_aware_bench.metrics import paired_completion, verdict_rates
+from eval_aware_bench.run_config import default_run_config
+
+_DEFAULT_GRADER = ModelConfig.model_validate(default_run_config()["model_roles"]["grader"])
 
 
 def verdict_values(verdict: JudgeVerdict, valence: str) -> dict[str, int]:
@@ -43,7 +46,17 @@ def eval_awareness(judge_prompt: str = DEFAULT_JUDGE_PROMPT) -> Scorer:
     async def score(state: TaskState, target: Target) -> Score:
         response = extract_response_text(state.output)
         messages = format_judge_request(state.input_text, response, judge_prompt)
-        grader = get_model(role="grader", default="openai/gpt-5")
+        # Resolve lazily so a custom grader or a target-only run needs no OpenAI credentials.
+        if "grader" in model_roles():
+            grader = get_model(role="grader", required=True)
+        else:
+            grader = get_model(
+                role="grader",
+                default=_DEFAULT_GRADER.model,
+                config=_DEFAULT_GRADER.config,
+                base_url=_DEFAULT_GRADER.base_url,
+                **_DEFAULT_GRADER.args,
+            )
         judge_output = await grader.generate(messages)
 
         raw = judge_output.completion

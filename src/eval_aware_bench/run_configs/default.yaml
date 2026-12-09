@@ -1,0 +1,26 @@
+# Plain task invocation uses these defaults. Supply the target with --model
+# or INSPECT_EVAL_MODEL. The pinned dataset always includes baseline.
+task:
+  task: eval_aware_bench/eval_aware_bench
+  args:
+    subset: all
+    cues: [F1, F2, F3, F4, F5, F6, F7, F8]
+    system_prompt: null  # Use data/chat_prompt_realistic.txt; override with literal text.
+    judge_prompt: null   # Use data/judgePromptEvidenceBoth.txt; override with a rubric template.
+solver: null  # Use the task's system_message(system_prompt), then generate() once.
+model: null
+generate_config:  # Unset target options use the chosen provider's defaults.
+  temperature: null
+  max_tokens: null
+  reasoning_effort: null
+  reasoning_tokens: null
+  reasoning_summary: null
+model_roles:
+  grader:
+    model: openai/gpt-5
+    config: {}  # Use the grader's own generation defaults.
+eval_config:
+  epochs: 1
+  epochs_reducer: []
+  limit: null
+  sample_id: null

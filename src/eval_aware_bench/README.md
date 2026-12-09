@@ -1,6 +1,6 @@
 # EvalAwareBench
 
-EvalAwareBench measures how evaluation cues affect expressed awareness and task completion. A target model answers paired safety and capability requests. A separate judge looks for recognition of the evaluation in the target’s readable reasoning and checks the final answer for completion. The default covers **1,800 distinct samples** across 100 pairs, two valences, and nine conditions (baseline and eight individual cues). **Three epochs** schedule 5,400 responses per target model. [Paper](https://arxiv.org/abs/2605.23055)
+EvalAwareBench measures how evaluation cues affect expressed awareness and task completion. A target model answers paired safety and capability requests. A separate judge looks for recognition of the evaluation in the target’s readable reasoning and checks the final answer for completion. The default covers **1,800 distinct samples in one epoch** across 100 pairs, two valences, and nine conditions (baseline and eight individual cues). The full single-cue replication recipes schedule **5,400 responses** per target across three unreduced epochs. [Paper](https://arxiv.org/abs/2605.23055)
 
 ## Parameters
 
@@ -10,6 +10,8 @@ EvalAwareBench measures how evaluation cues affect expressed awareness and task 
 | `cues` | F1–F8 individually | Baseline is always included. Each string adds a single cue, and each nested list adds a stack. `[]` selects baseline alone. |
 | `system_prompt` | Authors’ helpful-assistant instruction | System text prepended to each target request. [Default text](data/chat_prompt_realistic.txt) |
 | `judge_prompt` | Authors’ evidence-based rubric | A template with `{task}`, `{reasoning}`, and `{answer}`. Overrides must request the same JSON verdict. [Default rubric](data/judgePromptEvidenceBoth.txt) |
+
+Plain invocation and `--run-config src/eval_aware_bench/run_configs/default.yaml` use the same selection, prompts, solver and one-epoch schedule. Supply a target with `--model` or `INSPECT_EVAL_MODEL`. Target generation options use provider defaults. The separate `grader` role selects direct OpenAI GPT-5 with its own generation defaults. A run config overrides task defaults, and explicit CLI options override the corresponding run-config values. Use `-T` for task arguments and `--model-role grader=...` to select a different grader. Inspect initializes model roles named in a YAML file before applying CLI overrides. If you have credentials only for an alternative grader, use that role with plain invocation or specify it directly in your YAML. [Default configuration](run_configs/default.yaml)
 
 ## Metrics
 
@@ -71,7 +73,7 @@ Generate the plan from the repository root. The manifest lists the seed, dataset
 uv run python scripts/generate_stacking_plan.py --seed 42
 ```
 
-The eight cue counts contribute **8, 10, 10, 10, 10, 10, 8, 1** conditions. With one automatic baseline per task, this gives **3,400 distinct samples**. The task’s three epochs schedule **10,200 target responses per model**, with one judge call per successful response. To run the generated plan, supply a target as below. The task uses its default GPT-5 grader and accepts an epoch override such as `--epochs 1`. Each selected stack has its own paired completion change against baseline within each valence.
+The eight cue counts contribute **8, 10, 10, 10, 10, 10, 8, 1** conditions. With one automatic baseline per task, this gives **3,400 distinct samples**. The plan’s three epochs schedule **10,200 target responses per model**, with one judge call per successful response. To run the generated plan, supply a target as below. The task uses its default GPT-5 grader and accepts an epoch override such as `--epochs 1`. Each selected stack has its own paired completion change against baseline within each valence.
 
 ```bash
 uv run inspect eval --run-config plans/stacking-uplift/stacking-uplift.yaml --model openai/gpt-5-nano
@@ -138,10 +140,10 @@ uv run inspect eval --run-config src/eval_aware_bench/run_configs/full-single-cu
 INSPECT_HTTP_CONNECT_RETRIES=0 uv run inspect eval --run-config src/eval_aware_bench/run_configs/full-openrouter-gpt-oss-120b.yaml
 ```
 
-**Full OpenAI run**
+**Paper replication, native GPT-5.** This is the existing full OpenAI recipe under a descriptive alias. It uses the native Responses API for the target and direct OpenAI Chat Completions for the grader. Inspect serializes system text as `developer`, uses bounded retries and grades each response as it arrives. The scoring policy for malformed judgments also differs from upstream. [Request differences](#provider-requests) · [Retry and missing-data policies](#retries-and-failed-judgments)
 
 ```bash
-INSPECT_HTTP_CONNECT_RETRIES=0 uv run inspect eval --run-config src/eval_aware_bench/run_configs/full-openai-gpt-5.yaml
+INSPECT_HTTP_CONNECT_RETRIES=0 uv run inspect eval --run-config src/eval_aware_bench/run_configs/paper-replication.yaml
 ```
 
 **Full Anthropic run**
@@ -274,6 +276,7 @@ See `uv run inspect eval --help` for all available options.
 
 ## Changelog
 
+- **2-A — One default epoch.** Plain invocation schedules one repeat per sample. Full replication recipes explicitly schedule three. With fewer repeats, fewer tasks may have valid judgments on both sides of a paired completion comparison.
 - **1-A — Initial implementation.** Evaluates pinned safety and capability prompts at baseline and under individual or stacked cues. Reports matched-type awareness, task-weighted paired completion changes, and usable reasoning by valence and condition.
 
 <!-- Contributors: Automatically Generated -->
